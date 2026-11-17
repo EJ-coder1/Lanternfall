@@ -4,9 +4,8 @@ extends Area2D
 
 const SPEED := 560.0
 const LIFETIME := 1.5
-const DAMAGE := 2
 const REVEAL_RADIUS := 130.0
-const REVEAL_SECONDS := 7.0
+const REVEAL_SECONDS := 8.0
 
 var direction: Vector2 = Vector2.RIGHT
 
@@ -49,7 +48,7 @@ func _on_area_entered(area: Area2D) -> void:
 		return
 	var enemy := area.get_parent()
 	if enemy.has_method("take_damage"):
-		enemy.take_damage(DAMAGE, global_position - direction * 10.0)
+		enemy.take_damage(GameState.flare_damage(), global_position - direction * 10.0, 160.0, "flare")
 		Sfx.play("hit", 0.06)
 	_burst()
 
@@ -85,6 +84,8 @@ func _build_visual() -> void:
 	_visual.add_child(glow)
 	_visual.add_child(_circle(8.0, Color("ffd27a")))
 	_visual.add_child(_circle(4.5, Color("fff3c9")))
+	if GameState.quality == 0:
+		_visual.add_child(Fx.make_light(Color(1.0, 0.82, 0.5), 300.0, 1.1))
 	var trail := CPUParticles2D.new()
 	trail.amount = 16
 	trail.lifetime = 0.35

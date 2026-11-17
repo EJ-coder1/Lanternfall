@@ -6,10 +6,11 @@ config_version=5
 [application]
 
 config/name="Lanternfall"
-config/description="Original fantasy action-adventure platformer. Vertical slice: Lanternroot Hollow."
+config/description="Original fantasy action-adventure platformer: 4 regions, 4 bosses, gear, quests."
 run/main_scene="res://scenes/main_menu/main_menu.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.svg"
+run/max_fps=60
 
 [autoload]
 
@@ -33,6 +34,6 @@ common/physics_ticks_per_second=60
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-textures/canvas_textures/default_texture_filter=0
+textures/canvas_textures/default_texture_filter=1
 environment/defaults/default_clear_color=Color(0.04, 0.09, 0.12, 1)
 textures/vram_compression/import_etc2_astc=true

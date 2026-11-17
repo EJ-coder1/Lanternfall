@@ -1,10 +1,13 @@
 class_name PauseMenu
 extends CanvasLayer
-## Pause overlay: Resume, Save, Main Menu. Also owns the pause key/button handling.
+## Pause overlay: Resume, Gear, Quests, Settings, Save, World Map.
 
 signal opened
+signal open_gear
+signal open_quests
 
-var _box: PanelContainer
+var _main: Control
+var _settings: Control
 
 
 func _ready() -> void:
@@ -12,36 +15,47 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
 	var root := Control.new()
-	root.theme = UiTheme.make()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.theme = UiKit.theme()
+	UiKit.full_rect(root)
 	add_child(root)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.6)
+	UiKit.full_rect(dim)
 	root.add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.add_child(center)
-	_box = PanelContainer.new()
-	center.add_child(_box)
+	_main = _centered(root)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	_box.add_child(v)
-	var title := Label.new()
-	title.text = "Paused"
+	v.add_theme_constant_override("separation", 12)
+	_main.get_child(0).add_child(v)
+	var title := UiKit.label("Paused", 42, UiKit.GOLD, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", UiTheme.AMBER)
 	v.add_child(title)
 	v.add_child(_button("Resume", close))
+	v.add_child(_button("Gear", func() -> void: open_gear.emit()))
+	v.add_child(_button("Quests", func() -> void: open_quests.emit()))
+	v.add_child(_button("Settings", func() -> void:
+		_main.visible = false
+		_settings.visible = true))
 	v.add_child(_button("Save Game", _on_save))
-	v.add_child(_button("Main Menu", _on_menu))
+	v.add_child(_button("World Map", _on_map))
+	_settings = _centered(root)
+	var sp := SettingsPanel.new()
+	sp.closed.connect(func() -> void:
+		_settings.visible = false
+		_main.visible = true)
+	_settings.get_child(0).add_child(sp)
+	_settings.visible = false
+
+
+func _centered(root: Control) -> CenterContainer:
+	var c := CenterContainer.new()
+	UiKit.full_rect(c)
+	root.add_child(c)
+	c.add_child(PanelContainer.new())
+	return c
 
 
 func _button(text: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(340, 64)
+	var b := UiKit.button(text, Vector2(380, 62))
 	b.pressed.connect(func() -> void:
 		Sfx.play("ui_click")
 		cb.call())
@@ -49,7 +63,10 @@ func _button(text: String, cb: Callable) -> Button:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause") and not GameState.level_done:
+	if event.is_action_pressed("pause"):
+		var lvl := get_tree().get_first_node_in_group("level") as Level
+		if lvl != null and lvl.ui_blocking():
+			return
 		toggle()
 		get_viewport().set_input_as_handled()
 
@@ -65,6 +82,8 @@ func open() -> void:
 	if GameState.level_done:
 		return
 	visible = true
+	_main.visible = true
+	_settings.visible = false
 	get_tree().paused = true
 	opened.emit()
 
@@ -80,6 +99,7 @@ func _on_save() -> void:
 	close()
 
 
-func _on_menu() -> void:
+func _on_map() -> void:
 	close()
-	get_tree().change_scene_to_file(GameState.MENU_PATH)
+	SaveSystem.save_game()
+	get_tree().change_scene_to_file(GameState.MAP_PATH)

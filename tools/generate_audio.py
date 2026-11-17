@@ -110,30 +110,41 @@ def make_sfx():
         "enemy_die": mix(noise(0.3, 0.3, 5.0, 0.6), sweep(260, 50, 0.38, "square", 0.3, 3.0)),
         "reveal": mix(sweep(900, 1600, 0.45, "sine", 0.28, 2.0, attack=0.05),
                       sweep(1350, 1900, 0.45, "tri", 0.12, 2.5, attack=0.05)),
-        "victory": seq(note(72, 0.14, "tri", 0.4), note(76, 0.14, "tri", 0.4),
-                       note(79, 0.14, "tri", 0.4), note(84, 0.14, "tri", 0.4),
-                       note(88, 0.7, "tri", 0.45, 2.0)),
         "ui_click": sweep(700, 760, 0.06, "square", 0.2, 6.0),
         "deny": sweep(160, 130, 0.14, "square", 0.25, 5.0),
+        "dash": mix(noise(0.2, 0.22, 4.0, 0.7), sweep(700, 250, 0.2, "sine", 0.18, 4.0)),
+        "boss_roar": mix(sweep(120, 60, 1.0, "saw", 0.35, 1.2, attack=0.08),
+                         noise(1.0, 0.25, 1.6, 0.85), sweep(90, 55, 1.0, "square", 0.2, 1.4)),
+        "projectile": mix(sweep(520, 300, 0.22, "sine", 0.22, 3.0), noise(0.22, 0.1, 5.0, 0.6)),
+        "shield_block": mix(sweep(1500, 900, 0.1, "square", 0.22, 7.0), noise(0.08, 0.3, 9.0, 0.2)),
+        "shop_buy": seq(note(76, 0.06, "square", 0.25), note(83, 0.06, "square", 0.25), note(88, 0.18, "square", 0.25, 5.0)),
+        "quest_complete": seq(note(67, 0.12, "tri", 0.4), note(72, 0.12, "tri", 0.4), note(76, 0.12, "tri", 0.4),
+                              note(79, 0.12, "tri", 0.4), note(84, 0.5, "tri", 0.45, 2.2)),
+        "chest_open": seq(sweep(180, 260, 0.14, "square", 0.22, 3.0), note(84, 0.1, "tri", 0.35),
+                          note(88, 0.1, "tri", 0.35), note(91, 0.3, "tri", 0.35, 3.0)),
+        "gate": mix(sweep(70, 45, 0.7, "square", 0.3, 1.8), noise(0.7, 0.28, 2.5, 0.9)),
+        "ui_open": sweep(480, 820, 0.12, "tri", 0.25, 4.0),
+        "level_clear": seq(note(67, 0.16, "tri", 0.4), note(71, 0.16, "tri", 0.4), note(74, 0.16, "tri", 0.4),
+                           note(79, 0.16, "tri", 0.4), note(83, 0.16, "tri", 0.4), note(86, 0.9, "tri", 0.45, 1.6)),
+        "fire_whoosh": mix(noise(0.35, 0.3, 3.0, 0.75), sweep(300, 120, 0.35, "saw", 0.12, 3.0)),
+        "talk": sweep(300, 340, 0.04, "square", 0.1, 8.0),
     }
     for name, samples in sfx.items():
         write_wav(f"{OUT_SFX}/{name}.wav", samples)
 
 
-def make_music():
-    """24 second ambient loop: Am - F - C - G, wraps around so it loops without a click."""
-    bpm = 80
+def render_track(name, bpm, chords, pad_kind="tri", arp_kind="sine", arp_pattern=(0, 1, 2, 1, 2, 1, 0, 1),
+                 arp_vol=0.09, pad_vol=0.075, bass_vol=0.2, bass_kind="sine", drums=False, arp_div=2, total_beats=32):
+    """Loopable track. Notes wrap around the end so the loop has no click."""
     beat = 60.0 / bpm
-    total_beats = 32
     n = int(total_beats * beat * SR)
     buf = [0.0] * n
 
     def add(start_s, dur_s, midi, vol, kind, attack, release, decay=0.0):
         f = hz(midi)
         start = int(start_s * SR)
-        count = int(dur_s * SR)
         phase = 0.0
-        for i in range(count):
+        for i in range(int(dur_s * SR)):
             t = i / SR
             phase += f / SR
             e = min(1.0, t / attack) if attack > 0 else 1.0
@@ -144,25 +155,63 @@ def make_music():
                 e *= math.exp(-decay * t)
             buf[(start + i) % n] += osc(kind, phase) * vol * e
 
-    chords = [
-        (45, [57, 60, 64], [69, 72, 76]),   # Am
-        (41, [53, 57, 60], [65, 69, 72]),   # F
-        (48, [52, 55, 60], [67, 72, 76]),   # C
-        (43, [50, 55, 59], [67, 71, 74]),   # G
-    ]
+    def hit(start_s, kind):
+        start = int(start_s * SR)
+        if kind == "kick":
+            ph = 0.0
+            for i in range(int(0.16 * SR)):
+                t = i / SR
+                ph += (110 - 70 * (t / 0.16)) / SR
+                buf[(start + i) % n] += math.sin(2 * math.pi * ph) * 0.45 * math.exp(-18 * t)
+        else:
+            for i in range(int((0.09 if kind == "hat" else 0.14) * SR)):
+                t = i / SR
+                amp = 0.08 if kind == "hat" else 0.2
+                buf[(start + i) % n] += random.uniform(-1, 1) * amp * math.exp(-(40 if kind == "hat" else 22) * t)
+
+    per = total_beats // len(chords)
     for ci, (bass, pad, arp) in enumerate(chords):
-        start = ci * 8 * beat
-        length = 8 * beat
-        add(start, length + 0.6, bass, 0.20, "sine", 0.6, 0.6)
+        start = ci * per * beat
+        length = per * beat
+        add(start, length + 0.6, bass, bass_vol, bass_kind, 0.5, 0.6)
         for m in pad:
-            add(start, length + 0.8, m, 0.075, "tri", 0.9, 0.9)
-        pattern = [0, 1, 2, 1, 2, 1, 0, 1]
-        for k in range(16):
-            m = arp[pattern[k % len(pattern)]]
-            add(start + k * beat / 2, beat * 1.4, m, 0.09, "sine", 0.005, 0.2, decay=2.4)
+            add(start, length + 0.8, m, pad_vol, pad_kind, 0.9, 0.9)
+        steps = int(per * arp_div)
+        for k in range(steps):
+            m = arp[arp_pattern[k % len(arp_pattern)] % len(arp)]
+            add(start + k * beat / arp_div, beat * 1.4, m, arp_vol, arp_kind, 0.005, 0.2, decay=2.4)
+    if drums:
+        for b in range(total_beats):
+            if b % 2 == 0:
+                hit(b * beat, "kick")
+            else:
+                hit(b * beat, "snare")
+            hit(b * beat + beat / 2, "hat")
     peak = max(abs(s) for s in buf) or 1.0
-    scale = 0.7 / peak
-    write_wav(f"{OUT_MUSIC}/wilds.wav", [s * scale for s in buf])
+    write_wav(f"{OUT_MUSIC}/{name}.wav", [s * 0.7 / peak for s in buf])
+
+
+def make_music():
+    render_track("wilds", 80, [
+        (45, [57, 60, 64], [69, 72, 76]), (41, [53, 57, 60], [65, 69, 72]),
+        (48, [52, 55, 60], [67, 72, 76]), (43, [50, 55, 59], [67, 71, 74])])
+    render_track("caverns", 64, [
+        (38, [50, 53, 57], [74, 77, 81]), (34, [46, 50, 53], [70, 74, 77]),
+        (41, [53, 57, 60], [72, 77, 81]), (36, [48, 52, 55], [72, 76, 79])],
+        pad_kind="sine", arp_kind="tri", arp_pattern=(0, 2, 1, 2, 0, 1, 2, 1), arp_vol=0.1, pad_vol=0.09, arp_div=2)
+    render_track("keep", 88, [
+        (40, [52, 55, 59], [64, 67, 71]), (38, [50, 53, 57], [62, 65, 69]),
+        (36, [48, 51, 55], [60, 63, 67]), (35, [47, 50, 54], [59, 62, 66])],
+        pad_kind="saw", arp_kind="square", bass_kind="tri", arp_pattern=(0, 0, 1, 0, 2, 0, 1, 0), arp_vol=0.05, pad_vol=0.04, bass_vol=0.25)
+    render_track("boss", 132, [
+        (40, [52, 55, 59], [64, 67, 71]), (36, [48, 52, 55], [60, 64, 67]),
+        (38, [50, 53, 57], [62, 65, 69]), (35, [47, 51, 54], [59, 63, 66])],
+        pad_kind="saw", arp_kind="square", bass_kind="tri", arp_pattern=(0, 2, 1, 2, 0, 2, 1, 2), arp_vol=0.06,
+        pad_vol=0.05, bass_vol=0.26, drums=True, arp_div=2, total_beats=32)
+    render_track("sanctum", 72, [
+        (43, [55, 59, 62], [67, 71, 74]), (40, [52, 55, 59], [64, 67, 71]),
+        (38, [50, 54, 57], [62, 66, 69]), (45, [57, 61, 64], [69, 73, 76])],
+        pad_kind="tri", arp_kind="sine", arp_pattern=(0, 1, 2, 1, 0, 2, 1, 2), arp_vol=0.1, pad_vol=0.085, bass_vol=0.22)
 
 
 if __name__ == "__main__":

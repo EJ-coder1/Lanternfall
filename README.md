@@ -1,77 +1,106 @@
 # Lanternfall: Echoes of the Sunken Crown
 
-An original fantasy action platformer for Android, built in Godot 4. This is a **vertical slice**: one region (Lanternroot Hollow), one enemy type, one spell. All art and audio are temporary placeholders generated in code.
+An original fantasy action platformer for Android, built in Godot 4. You are the Wickbearer, carrying a lantern-blade
+through four regions to relight the Sunken Crown.
 
 Not affiliated with any other game. Read `STEAL_LIKE_AN_ARTIST.md` before you publish anything.
 
-## Run it (desktop)
+## What is in it (version 0.2)
 
-1. Install Godot 4.4.x (free): https://godotengine.org/download
-2. Open `project.godot`, press F5.
+- **4 regions**, each with its own look, music, enemies and boss: Emerald Wilds, Glimmerdeep Caverns, Ashen Keep, The Sunken Crown.
+- **4 bosses**: the Rootmother, the Crystal Warden, the Ash Regent, the Hollow King. Each has several telegraphed attacks and phases.
+- **6 enemy types**: Gloomback Crawler, Cinder Wisp, Glimmer Bat, Crystal Spitter, Ashplate Guard (blocks from the front), Hollow Husk.
+- **Gear**: 5 weapons (sword, daggers, spear, maul, greatsword), 5 armors, 4 charms, weapon upgrades. Each weapon swings differently.
+- **Quests**: 5 story quests and 6 side quests, a quest log, and a tracker on screen.
+- **Story**: intro and ending, NPCs with dialogue and shops, boss dialogue.
+- **Light mechanic**: Flare reveals hidden stones and secret ledges.
+- **World map** to pick unlocked regions, **saves** at lantern posts, **settings** (volume, controls, graphics, screen shake).
+- Premium look: dynamic lighting from your lantern, torches and crystals, parallax scenery, textured ground, particles, screen shake.
 
-Newer 4.x editors will offer to upgrade the project. Accept and re-run the tests.
+![menu](docs/screenshots/01_menu.png)
+![world map](docs/screenshots/02_world_map.png)
+![wilds](docs/screenshots/03_emerald_wilds.png)
+![boss](docs/screenshots/08_boss_hollow_king.png)
 
-| Action | Keyboard | Touch |
-|---|---|---|
-| Move | A/D or arrows | left/right buttons |
-| Jump (hold for higher) | Space | JUMP |
-| Slash | J | SLASH |
-| Flare (costs light) | K | FLARE |
-| Pause | Esc | II |
+## Controls
 
-Goal: reach the Sun Sigil at the far right. The big gap needs Flare: it makes hidden stones solid for 7 seconds. There is one secret ledge with bonus shards.
+| Action | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Move | A/D or arrows | D-pad, left stick | left and right buttons |
+| Jump (hold for higher) | Space, W, Up | A | JUMP |
+| Slash (tap 3 times for a combo) | J or X | X | SLASH |
+| Flare (costs light) | K or C | B | FLARE |
+| Dash (brief invulnerability) | Shift or L | Y | DASH |
+| Use / talk / open | E or Enter | Right bumper | USE (appears when something is near) |
+| Pause | Esc or P | Start | pause button |
 
-## Test it
+## Install on a phone with no PC
+
+1. Push this folder to your GitHub repo (the `.github/workflows/android-build.yml` file is already set up).
+2. GitHub app or browser > Actions > Build and test. Wait for the green check (about 4 minutes).
+3. Download the `lanternfall-debug-apk` artifact, open the zip in your Files app, tap the APK.
+4. Every build is signed with a fresh throwaway key, so **uninstall the old version first** or Android refuses the update. This wipes your save.
+
+## Run on a PC
+
+Install Godot 4.4.x, open `project.godot`, press F5.
+
+## Tests
 
 ```
 GODOT=/path/to/godot sh tests/run_tests.sh
 ```
 
-Runs 83 headless checks: movement, jump height, coyote time, jump buffer, combat, enemy states, Flare, Lumen platforms, shards, checkpoints, saving, death, touch input, menu layout, scene flow. Exit code 1 on any failure.
+316 checks in four suites, about 15 seconds:
 
-Screenshots (needs a display, for example `xvfb-run`): `res://tests/screenshot_scene.tscn`. Samples are in `docs/screenshots/`.
-
-## Build for Android
-
-Not done yet. See status below. Steps once you have a PC with Godot:
-
-1. Install JDK 17 and the Android SDK as described in the official guide: https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html
-2. Editor > Manage Export Templates, install templates for your version.
-3. Project > Export > Android. Change the package name from `com.example.lanternfall`.
-4. Export a debug APK and install it with `adb install`.
-
-No PC? Push this folder to GitHub and let `.github/workflows/android-build.yml` try to build it. That workflow is untested, so expect to fix a path or two.
-
-## Project layout
-
-```
-scenes/        thin scene shells (main_menu, player, enemies, levels, environments, ui)
-scripts/       player, enemies, magic, world objects, ui, levels, managers, save_system
-assets/audio/  generated sfx and music (see tools/generate_audio.py)
-tests/         headless tests and screenshot scene
-```
-
-Edit the level in `scripts/levels/level.gd`: the layout is plain data at the top of the file.
-
-## Status against the skill's acceptance criteria
-
-| Criterion | Status | Evidence |
+| Suite | Checks | Covers |
 |---|---|---|
-| Project opens without blocking errors | Verified headless | Godot 4.4.1 import and run, no script errors. Editor GUI itself not opened. |
-| Starts, main menu works | Verified | Rendered screenshot, New Game, Continue, Settings, Credits flow tested. Exit not tested. |
-| Move and jump | Verified | Automated checks incl. variable height, coyote time, jump buffer. |
-| Combat and enemy interactions | Verified | Sword hits, one hit per swing, enemy states, contact damage, invulnerability, death and respawn. Feel by hand not judged. |
-| Magic ability works | Verified | Flare cost, projectile, damage, reveals platforms, platforms solid then fade. |
-| Playable level with clear objective | Partly verified | Sigil triggers completion. A full start-to-finish run by simulated input was not done. |
-| Collectibles and checkpoints | Verified | Pickup, no respawn after save, checkpoint heal and save, pit respawn. |
-| Save/load | Verified | Roundtrip, corrupt file, wrong version, Continue restores state. |
-| UI and touch controls | Logic verified | Simulated multi-touch passes. Not tried on a real phone. |
-| Audio and visual feedback | Integrated | Files load and loop, visuals seen in screenshots. Sound quality never heard (no audio device here). |
-| Android export succeeds | Not verified | No Android SDK or templates in the build environment. |
-| APK installs and launches | Not verified | No APK exists. |
-| GitHub docs and workflow | Present, workflow not validated | Never run. |
-| Limitations disclosed | Yes | Below. |
+| `compile_check` | all scripts and scenes | every file loads |
+| `test_systems` | 112 | item, quest, NPC and region data integrity; every jump and placement in all four regions; gear, shop, upgrades, charms; quests incl. catch-up; saves incl. old v1 and tampered files; settings; every UI screen; touch buttons; safe-area maths |
+| `test_gameplay` | 115 | jump height, coyote time, buffer, dash; the 150px gap and 80px step limits with real physics; a **bot that runs and jumps through all four regions**; combos and all five weapons; guards and shields; every enemy's states; every boss attack individually; phases; deaths |
+| `test_flow` | 89 | New Game > intro > region; every region loads; NPC talk and shop with the real USE input; chests; checkpoints; a full boss fight; clearing a region; death during a boss; resuming a save; graphics quality; the ending |
+
+The CI test job reports problems but does not block the APK build, so a phone-only build is never stuck.
+
+Screenshots (needs a display, for example `xvfb-run`): `res://tests/screenshot_scene.tscn`.
+Draw-call probe: `res://tests/perf_probe.tscn`.
+
+## Performance
+
+- Compatibility renderer, all art is vectors or small generated textures.
+- About 260 draw calls per screen in High quality (measured; backgrounds are baked into one mesh per layer).
+- **Settings > Graphics > Low** turns off lights, outlines and glows. The game switches to it by itself if it runs under 38 fps for 6 seconds.
+- HUD and buttons respect the phone's camera cutout (safe area).
+
+## What is verified, and what is not
+
+| Item | Status |
+|---|---|
+| Game logic, combat, quests, saves, UI, all four regions, all four bosses | Verified by 316 automated checks, repeated runs identical |
+| Every region can be traversed | Verified by the bot with real physics, plus jump-limit tests |
+| How it looks | Verified from rendered screenshots (software OpenGL) |
+| Draw calls and node counts | Measured |
+| Old v1 save still loads | Verified (keeps shards, starts the new adventure) |
+| Speed and feel on a real phone | **Not verified.** Never run on a device from here |
+| Touch layout comfort | **Not verified** on a real screen |
+| Sound quality | **Not verified.** No audio device here; the audio is generated by script |
+| Boss and economy balance | **Not playtested by a human.** Numbers are estimates (see GDD) |
+| Android build of this version | **Not run here.** Your GitHub Actions build is the test |
 
 ## Known limits
 
-Not implemented: moving platforms, ladders, wall mechanics, boss, extra spells, equipment, levels, upgrades shop, graphics presets, controller layout customization, safe-area handling for notches. Gamepad is mapped but untested. Art is placeholder shapes with no sprite animation. One music loop. Progress saves only at lantern posts, from the pause menu, and on victory.
+Characters are vector rigs, not hand-painted sprites. Armor changes colors and shapes, not full models. No ladders,
+wall jumps or moving platforms. One spell. Gamepad is mapped but untested. Balance needs real play.
+
+## Layout
+
+```
+scenes/    thin scene shells
+scripts/   data (items, quests, story, levels, biomes), player, enemies, bosses, combat, world, ui, levels, managers
+assets/    fonts, generated icons, textures, audio (see tools/)
+tests/     the four suites plus screenshot and perf tools
+tools/     generate_art.py, generate_audio.py (everything is reproducible)
+```
+
+Add an item: one entry in `scripts/data/item_db.gd`. Add a quest: one entry in `quest_db.gd`.
+Reshape a region: edit its segment list in `level_db.gd`, then run the tests (they check the jumps).

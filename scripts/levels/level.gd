@@ -1,165 +1,305 @@
 class_name Level
 extends Node2D
-## Lanternroot Hollow: the first playable region (vertical slice).
-## The layout is data-driven: edit the constants below to reshape the level.
+## One playable region. Built entirely from a LevelDB definition: ground, enemies, NPCs, chests, boss arena and exit.
 
 const PlayerScene := preload("res://scenes/player/player.tscn")
-const CrawlerScene := preload("res://scenes/enemies/crawler.tscn")
+const ENEMY_SCENES := {
+	"crawler": preload("res://scenes/enemies/crawler.tscn"),
+	"wisp": preload("res://scenes/enemies/wisp.tscn"),
+	"bat": preload("res://scenes/enemies/bat.tscn"),
+	"spitter": preload("res://scenes/enemies/spitter.tscn"),
+	"guard": preload("res://scenes/enemies/guard.tscn"),
+	"husk": preload("res://scenes/enemies/husk.tscn"),
+}
 const ShardScene := preload("res://scenes/environments/shard.tscn")
 const PostScene := preload("res://scenes/environments/lantern_post.tscn")
 const LumenScene := preload("res://scenes/environments/lumen_platform.tscn")
-const SigilScene := preload("res://scenes/environments/sigil.tscn")
 const SignScene := preload("res://scenes/environments/hint_sign.tscn")
+const NpcScene := preload("res://scenes/environments/npc.tscn")
+const ChestScene := preload("res://scenes/environments/chest.tscn")
+const ExitScene := preload("res://scenes/environments/exit_portal.tscn")
+const SpikesScene := preload("res://scenes/environments/spikes.tscn")
+const LampScene := preload("res://scenes/environments/lamp_pickup.tscn")
 const HudScene := preload("res://scenes/ui/hud.tscn")
 const TouchScene := preload("res://scenes/ui/touch_controls.tscn")
 const PauseScene := preload("res://scenes/ui/pause_menu.tscn")
+const DialogueScene := preload("res://scenes/ui/dialogue_box.tscn")
+const MenuScene := preload("res://scenes/ui/menu_overlay.tscn")
 
-const START_POS := Vector2(120, 560)
-const WORLD_RIGHT := 4000.0
-const REPEAT_W := 1800.0
-
-# Solid ground and ledges: Rect2(x, y, w, h)
-const SOLIDS: Array[Rect2] = [
-	Rect2(-100, 600, 1100, 500),
-	Rect2(380, 520, 130, 24),
-	Rect2(1130, 600, 770, 500),
-	Rect2(1300, 520, 140, 24),
-	Rect2(1480, 445, 140, 24),
-	Rect2(2500, 600, 820, 500),
-	Rect2(3300, 552, 120, 548),
-	Rect2(3420, 504, 120, 596),
-	Rect2(3540, 456, 120, 644),
-	Rect2(3660, 408, 340, 692),
-]
-
-# Light-revealed platforms. The first three bridge the big gap; the last three are a secret.
-const LUMENS: Array[Rect2] = [
-	Rect2(1990, 560, 100, 20),
-	Rect2(2150, 520, 100, 20),
-	Rect2(2310, 480, 100, 20),
-	Rect2(2780, 520, 100, 20),
-	Rect2(2900, 440, 100, 20),
-	Rect2(3020, 360, 120, 20),
-]
-
-const SHARDS: Array[Vector2] = [
-	Vector2(250, 566), Vector2(300, 566), Vector2(350, 566), Vector2(445, 486),
-	Vector2(850, 566), Vector2(900, 566), Vector2(1370, 486), Vector2(1520, 411),
-	Vector2(1580, 411), Vector2(1760, 566), Vector2(2040, 526), Vector2(2200, 486),
-	Vector2(2360, 446), Vector2(2900, 566), Vector2(3000, 566), Vector2(3360, 518),
-	Vector2(3480, 470), Vector2(3600, 422), Vector2(3050, 326), Vector2(3090, 326),
-	Vector2(3130, 326),
-]
-
-# [id, x, y, patrol_distance]
-const ENEMIES: Array = [
-	["e1", 700.0, 600.0, 120.0],
-	["e2", 1600.0, 600.0, 150.0],
-	["e3", 1550.0, 445.0, 45.0],
-	["e4", 2750.0, 600.0, 130.0],
-	["e5", 3100.0, 600.0, 120.0],
-]
-
-const POSTS: Array = [["cp1", 1170.0, 600.0], ["cp2", 2540.0, 600.0]]
-
-const SIGNS: Array = [
-	[220.0, 600.0, "Move with A / D or the arrow buttons. Hold JUMP longer to leap higher."],
-	[640.0, 600.0, "Gloombacks shudder before they lunge. Dodge, then strike while they recover."],
-	[1860.0, 600.0, "Hidden stones fade in with light. Cast FLARE toward the gap (K, or the FLARE button)."],
-]
-
-const SIGIL_POS := Vector2(3830, 374)
-
+var level_id: String = ""
+var def: Dictionary = {}
+var layout: Dictionary = {}
+var biome: Dictionary = {}
 var player: Player
 var hud: Hud
 var pause_menu: PauseMenu
 var touch: TouchControls
-var enemies: Array[Crawler] = []
+var dialogue: DialogueBox
+var menu_overlay: MenuOverlay
+var enemies: Array[Enemy] = []
+var boss: Boss = null
+var exit_portal: ExitPortal
+var fight_active: bool = false
+var boss_done: bool = false
+var completed: bool = false
+
+var _canvas_mod: CanvasModulate
+var _gate: StaticBody2D
+var _gate_shape: CollisionShape2D
+var _arena_trigger: Area2D
+var _rng := RandomNumberGenerator.new()
+var _lowfps: float = 0.0
 
 
 func _ready() -> void:
+	add_to_group("level")
+	if level_id == "":
+		level_id = GameState.current_level
+	GameState.current_level = level_id
+	def = LevelDB.get_level(level_id)
+	layout = LevelBuilder.build(def)
+	biome = BiomeDB.get_biome(String(def["biome"]))
+	_rng.seed = hash(level_id)
 	GameState.level_done = false
+	if GameState.respawn_level != level_id:
+		GameState.has_respawn = false
 	if not GameState.has_respawn:
-		GameState.respawn_position = START_POS
-	_build_background()
-	for r in SOLIDS:
+		GameState.respawn_position = layout["start"]
+	boss_done = String(def.get("boss", "")) != "" and (String(def["boss"]) in GameState.bosses_defeated)
+
+	_build_environment()
+	_build_world()
+	_spawn_entities()
+	_spawn_player()
+	_build_ui()
+	Sfx.play_music(String(def["music"]))
+	GameState.quest_event("reach", level_id)
+	hud.show_title(String(def["name"]), String(def["sub"]))
+	apply_quality()
+
+
+# ---------------------------------------------------------------- environment
+
+func _build_environment() -> void:
+	Scenery.sky(self, biome)
+	Scenery.parallax(self, biome)
+	_canvas_mod = CanvasModulate.new()
+	add_child(_canvas_mod)
+
+
+func apply_quality() -> void:
+	var q := GameState.quality
+	var amb: Color = biome["ambient"]
+	_canvas_mod.color = amb if q == 0 else amb.lerp(Color.WHITE, 0.6)
+	for l in get_tree().get_nodes_in_group("dyn_light"):
+		(l as Light2D).enabled = (q == 0)
+	for n in get_tree().get_nodes_in_group("outline"):
+		(n as CanvasItem).visible = (q == 0)
+	for n in get_tree().get_nodes_in_group("glow"):
+		(n as CanvasItem).visible = (q == 0)
+	if player:
+		player.set_quality(q)
+
+
+func _process(delta: float) -> void:
+	# If the game runs slowly on a weak phone, drop to the lighter look automatically.
+	if DisplayServer.get_name() == "headless" or GameState.quality == 1 or get_tree().paused:
+		return
+	if Engine.get_frames_per_second() < 38:
+		_lowfps += delta
+	else:
+		_lowfps = maxf(0.0, _lowfps - delta * 0.5)
+	if _lowfps > 6.0:
+		_lowfps = 0.0
+		GameState.quality = 1
+		GameState.save_settings()
+		apply_quality()
+		GameState.toast.emit("Performance mode on. Change it in Settings.")
+
+
+# ---------------------------------------------------------------------- world
+
+func _build_world() -> void:
+	for r: Rect2 in layout["solids"]:
 		_add_solid(r)
-	_add_walls()
-	_add_decor()
-	for r in LUMENS:
+	for r: Rect2 in layout["lumens"]:
 		var l: LumenPlatform = LumenScene.instantiate()
 		l.position = r.position
 		l.size = r.size
 		add_child(l)
-	_spawn_entities()
-	_spawn_player()
-	_build_ui()
-	Sfx.play_music("wilds")
-	GameState.level_completed.connect(_on_level_completed)
-	hud.show_toast("Find the Sun Sigil at the far end of the hollow.")
+	for r: Rect2 in layout["spikes"]:
+		var sp: Spikes = SpikesScene.instantiate()
+		sp.position = r.position
+		sp.zone_size = r.size
+		add_child(sp)
+	for x in [-140.0, float(layout["right"])]:
+		var wall := StaticBody2D.new()
+		wall.collision_layer = Layers.WORLD
+		wall.collision_mask = 0
+		wall.position = Vector2(x, float(layout["top"]))
+		var cs := CollisionShape2D.new()
+		var rs := RectangleShape2D.new()
+		rs.size = Vector2(140, 3600)
+		cs.shape = rs
+		cs.position = rs.size * 0.5
+		wall.add_child(cs)
+		add_child(wall)
+	_add_props()
+	if not (layout["arena"] as Dictionary).is_empty():
+		_build_arena()
 
 
-# ------------------------------------------------------------------ spawning
+func _add_solid(r: Rect2) -> void:
+	var body := StaticBody2D.new()
+	body.collision_layer = Layers.WORLD
+	body.collision_mask = 0
+	body.position = r.position
+	var cs := CollisionShape2D.new()
+	var rs := RectangleShape2D.new()
+	rs.size = r.size
+	cs.shape = rs
+	cs.position = r.size * 0.5
+	body.add_child(cs)
+	Scenery.solid_visual(body, r, biome, _rng)
+	add_child(body)
+
+
+func _add_props() -> void:
+	var avoid: Array[float] = []
+	for e: Dictionary in layout["entities"]:
+		if String(e["type"]) in ["post", "npc", "chest", "exit", "sign"]:
+			avoid.append((e["pos"] as Vector2).x)
+	var biome_id := String(def["biome"])
+	var lights := 0
+	for r: Rect2 in layout["solids"]:
+		if r.size.y < 700.0:
+			continue
+		var x := r.position.x + 80.0 + _rng.randf_range(0.0, 80.0)
+		while x < r.end.x - 60.0:
+			var clear := true
+			for a in avoid:
+				if absf(a - x) < 70.0:
+					clear = false
+			for sp: Rect2 in layout["spikes"]:
+				if x > sp.position.x - 40.0 and x < sp.end.x + 40.0:
+					clear = false
+			if clear:
+				var prop := Scenery.make_prop(biome_id, _rng, lights % 2 == 0)
+				prop.position = Vector2(x, r.position.y)
+				add_child(prop)
+				lights += 1
+			x += _rng.randf_range(150.0, 280.0)
+
+
+func _build_arena() -> void:
+	var arena: Dictionary = layout["arena"]
+	_gate = StaticBody2D.new()
+	_gate.collision_layer = Layers.WORLD
+	_gate.collision_mask = 0
+	_gate.position = Vector2(float(arena["x0"]) + 20.0, float(arena["floor_y"]))
+	_gate_shape = CollisionShape2D.new()
+	var rs := RectangleShape2D.new()
+	rs.size = Vector2(36, 560)
+	_gate_shape.shape = rs
+	_gate_shape.position = Vector2(0, -280)
+	_gate_shape.disabled = true
+	_gate.add_child(_gate_shape)
+	for i in 6:
+		Draw.poly(_gate, [Vector2(-16 + i * 6, 0), Vector2(-13 + i * 6, 0), Vector2(-13 + i * 6, -560), Vector2(-16 + i * 6, -560)], Color("8a8a96"), Color("3a3a46"), Color(0, 0, 0, 0.9), 1.0)
+	_gate.visible = false
+	add_child(_gate)
+	if not boss_done:
+		_arena_trigger = Area2D.new()
+		_arena_trigger.collision_layer = 0
+		_arena_trigger.collision_mask = Layers.PLAYER
+		_arena_trigger.position = Vector2(float(arena["trigger_x"]), float(arena["floor_y"]) - 250.0)
+		var cs := CollisionShape2D.new()
+		var trs := RectangleShape2D.new()
+		trs.size = Vector2(40, 600)
+		cs.shape = trs
+		_arena_trigger.add_child(cs)
+		_arena_trigger.body_entered.connect(_on_arena_enter)
+		add_child(_arena_trigger)
+
+
+# ------------------------------------------------------------------- entities
 
 func _spawn_entities() -> void:
-	for i in SHARDS.size():
-		var id := "s%02d" % i
-		if id in GameState.collected_ids:
-			continue
-		var s: Shard = ShardScene.instantiate()
-		s.shard_id = id
-		s.position = SHARDS[i]
-		add_child(s)
-	for p in POSTS:
-		var post: LanternPost = PostScene.instantiate()
-		post.post_id = p[0]
-		post.position = Vector2(p[1], p[2])
-		add_child(post)
-	for sg in SIGNS:
-		var sign_node: HintSign = SignScene.instantiate()
-		sign_node.position = Vector2(sg[0], sg[1])
-		sign_node.hint = sg[2]
-		add_child(sign_node)
-	for e in ENEMIES:
-		if e[0] in GameState.defeated_ids:
-			continue
-		var c: Crawler = CrawlerScene.instantiate()
-		c.enemy_id = e[0]
-		c.position = Vector2(e[1], e[2] - 2.0)
-		c.patrol_distance = e[3]
-		c.defeated.connect(_on_enemy_defeated.bind(c))
-		add_child(c)
-		enemies.append(c)
-	var sigil: Sigil = SigilScene.instantiate()
-	sigil.position = SIGIL_POS
-	add_child(sigil)
+	for e: Dictionary in layout["entities"]:
+		var pos: Vector2 = e["pos"]
+		match String(e["type"]):
+			"shard":
+				if String(e["id"]) in GameState.collected_ids:
+					continue
+				var s: Shard = ShardScene.instantiate()
+				s.shard_id = e["id"]
+				s.position = pos
+				add_child(s)
+			"post":
+				var post: LanternPost = PostScene.instantiate()
+				post.post_id = e["id"]
+				post.position = pos
+				add_child(post)
+			"npc":
+				var n: Npc = NpcScene.instantiate()
+				n.npc_id = e["npc"]
+				n.position = pos
+				add_child(n)
+			"sign":
+				var sg: HintSign = SignScene.instantiate()
+				sg.position = pos
+				sg.hint = e["text"]
+				add_child(sg)
+			"chest":
+				var c: Chest = ChestScene.instantiate()
+				c.chest_id = e["id"]
+				c.loot = e["loot"]
+				c.position = pos
+				add_child(c)
+			"lamp":
+				if String(e["id"]) in GameState.collected_ids:
+					continue
+				var lp: LampPickup = LampScene.instantiate()
+				lp.lamp_id = e["id"]
+				lp.item_key = e["key"]
+				lp.position = pos
+				add_child(lp)
+			"enemy":
+				if String(e["id"]) in GameState.defeated_ids:
+					continue
+				var en: Enemy = (ENEMY_SCENES[e["kind"]] as PackedScene).instantiate()
+				en.enemy_id = e["id"]
+				en.position = pos
+				en.patrol_distance = float(e["patrol"])
+				en.defeated.connect(_on_enemy_defeated.bind(en))
+				add_child(en)
+				enemies.append(en)
+			"exit":
+				exit_portal = ExitScene.instantiate()
+				exit_portal.position = pos
+				exit_portal.portal_active = bool(e["active"]) or boss_done
+				add_child(exit_portal)
 
 
 func _spawn_player() -> void:
 	player = PlayerScene.instantiate()
 	player.position = GameState.respawn_position
 	add_child(player)
-	player.camera.limit_left = 0
-	player.camera.limit_right = int(WORLD_RIGHT)
-	player.camera.limit_top = -300
-	player.camera.limit_bottom = 800
-	var flies := CPUParticles2D.new()
-	flies.amount = 36
-	flies.lifetime = 5.0
-	flies.local_coords = false
-	flies.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	flies.emission_rect_extents = Vector2(680, 280)
-	flies.gravity = Vector2(0, -5)
-	flies.initial_velocity_min = 4.0
-	flies.initial_velocity_max = 14.0
-	flies.scale_amount_min = 1.5
-	flies.scale_amount_max = 3.5
-	flies.color = Color(1.0, 0.85, 0.5, 0.75)
-	flies.position = Vector2(0, -60)
-	flies.z_index = 8
-	player.add_child(flies)
+	_set_camera_limits(0.0, float(layout["right"]))
+	player.kill_y = float(layout["kill_y"])
+	player.respawned.connect(_on_player_respawned)
+	var amb := Scenery.ambient_particles(biome, GameState.quality)
+	amb.position = Vector2(0, -60)
+	player.add_child(amb)
 	GameState.set_health(GameState.health)
 	GameState.set_mana(GameState.mana)
+
+
+func _set_camera_limits(left: float, right: float) -> void:
+	player.camera.limit_left = int(left)
+	player.camera.limit_right = int(right)
+	player.camera.limit_top = int(layout["top"])
+	player.camera.limit_bottom = int(layout["bottom"])
 
 
 func _build_ui() -> void:
@@ -173,180 +313,166 @@ func _build_ui() -> void:
 	touch_layer.add_child(touch)
 	pause_menu = PauseScene.instantiate()
 	add_child(pause_menu)
-	hud.pause_pressed.connect(pause_menu.toggle)
-	hud.menu_pressed.connect(_return_to_menu)
+	dialogue = DialogueScene.instantiate()
+	add_child(dialogue)
+	menu_overlay = MenuScene.instantiate()
+	add_child(menu_overlay)
+	hud.pause_pressed.connect(_on_pause_pressed)
+	hud.clear_continue.connect(_after_clear)
 	pause_menu.opened.connect(touch.release_all)
+	pause_menu.open_gear.connect(func() -> void: menu_overlay.open_tab("gear"))
+	pause_menu.open_quests.connect(func() -> void: menu_overlay.open_tab("quests"))
+	dialogue.opened.connect(touch.release_all)
+	menu_overlay.opened.connect(touch.release_all)
 
 
-func _on_enemy_defeated(at: Vector2, enemy: Crawler) -> void:
-	if not (enemy.enemy_id in GameState.defeated_ids):
-		GameState.defeated_ids.append(enemy.enemy_id)
+func ui_blocking() -> bool:
+	return dialogue.visible or menu_overlay.visible or completed
+
+
+func _on_pause_pressed() -> void:
+	if not ui_blocking():
+		pause_menu.toggle()
+
+
+func show_dialogue(lines: Array, on_done: Callable = Callable()) -> void:
+	dialogue.play(lines, on_done)
+
+
+func open_shop(npc_name: String, stock: Array, smith: bool) -> void:
+	menu_overlay.open_shop(npc_name, stock, smith)
+
+
+# ----------------------------------------------------------------------- loot
+
+func _on_enemy_defeated(at: Vector2, enemy: Enemy) -> void:
+	if enemy is Boss:
+		return
+	var amount := maxi(1, int(round(float(enemy.shard_value) * GameState.charm_effect("shard_mult"))))
 	var drop: Shard = ShardScene.instantiate()
-	drop.shard_id = "drop_" + enemy.enemy_id
+	drop.shard_id = ""
+	drop.amount = amount
 	drop.position = at + Vector2(0, -24)
-	call_deferred("add_child", drop)
+	add_child.call_deferred(drop)
 
 
-func _on_level_completed() -> void:
+# ----------------------------------------------------------------- boss fight
+
+func _make_boss(id: String) -> Boss:
+	match id:
+		"rootmother":
+			return Rootmother.new()
+		"warden":
+			return Warden.new()
+		"regent":
+			return Regent.new()
+	return HollowKing.new()
+
+
+func _on_arena_enter(body: Node) -> void:
+	if body is Player:
+		start_boss_fight.call_deferred()  # never add physics objects inside a physics callback
+
+
+func start_boss_fight() -> void:
+	if fight_active or boss_done:
+		return
+	var arena: Dictionary = layout["arena"]
+	# A trigger that re-arms right after a respawn can still "see" the old position: only start if the player is really inside.
+	if player == null or player.is_dead or player.global_position.x < float(arena["x0"]):
+		return
+	fight_active = true
+	if _arena_trigger:
+		_arena_trigger.set_deferred("monitoring", false)
+	_gate.visible = true
+	_gate_shape.set_deferred("disabled", false)
+	Sfx.play("gate")
+	_set_camera_limits(float(arena["x0"]), float(arena["x1"]))
+	boss = _make_boss(String(arena["boss"]))
+	boss.set_arena(float(arena["x0"]), float(arena["x1"]), float(arena["floor_y"]))
+	var bp: Vector2 = arena["boss_pos"]
+	boss.position = Vector2(bp.x, bp.y - (130.0 if boss.flying else 0.0))
+	boss.defeated.connect(_on_boss_defeated)
+	add_child(boss)
+	Sfx.play_music("boss")
+	var lines := StoryDB.lines(String(arena["boss"]) + "_intro")
+	if lines.is_empty():
+		boss.activate()
+	else:
+		show_dialogue(lines, boss.activate)
+
+
+func _on_boss_defeated(at: Vector2) -> void:
+	fight_active = false
+	boss_done = true
+	_gate.visible = false
+	_gate_shape.set_deferred("disabled", true)
+	var pieces := 8
+	for i in pieces:
+		var drop: Shard = ShardScene.instantiate()
+		drop.shard_id = ""
+		drop.amount = maxi(1, boss.shard_value / pieces)
+		drop.position = at + Vector2(-70 + i * 20, -60 - (i % 3) * 18)
+		add_child.call_deferred(drop)
+	if exit_portal:
+		exit_portal.set_active(true)
+	var timer := get_tree().create_timer(2.2, false)
+	timer.timeout.connect(_after_boss_calm)
+
+
+func _after_boss_calm() -> void:
+	if completed:
+		return
+	Sfx.play_music(String(def["music"]))
+	var lines := StoryDB.lines(String(def["boss"]) + "_end")
+	if not lines.is_empty():
+		show_dialogue(lines)
+
+
+func _on_player_respawned() -> void:
+	if fight_active:
+		reset_boss_fight()
+
+
+func reset_boss_fight() -> void:
+	fight_active = false
+	if boss != null and is_instance_valid(boss) and not boss.dead:
+		for m in boss._minions:
+			if is_instance_valid(m):
+				m.queue_free()
+		boss.queue_free()
+	boss = null
+	for h in get_tree().get_nodes_in_group("hazard"):
+		h.queue_free()
+	_gate.visible = false
+	_gate_shape.set_deferred("disabled", true)
+	if _arena_trigger:
+		_arena_trigger.set_deferred("monitoring", true)
+	_set_camera_limits(0.0, float(layout["right"]))
+	Sfx.play_music(String(def["music"]))
+	GameState.boss_changed.emit("", 0, 1, false)
+
+
+# ---------------------------------------------------------------- completion
+
+func complete_level() -> void:
+	if completed:
+		return
+	completed = true
+	GameState.level_done = true
+	GameState.complete_level(level_id)
+	GameState.level_completed.emit()
 	SaveSystem.save_game()
-	hud.show_victory(GameState.shards)
+	Sfx.play("level_clear")
 	touch.release_all()
+	hud.show_clear(String(def["name"]), GameState.shards, level_id == "sanctum")
 	get_tree().paused = true
 
 
-func _return_to_menu() -> void:
+func _after_clear() -> void:
 	get_tree().paused = false
-	get_tree().change_scene_to_file(GameState.MENU_PATH)
-
-
-# --------------------------------------------------------------- world build
-
-func _add_solid(r: Rect2) -> void:
-	var body := StaticBody2D.new()
-	body.collision_layer = Layers.WORLD
-	body.collision_mask = 0
-	body.position = r.position
-	var cs := CollisionShape2D.new()
-	var rs := RectangleShape2D.new()
-	rs.size = r.size
-	cs.shape = rs
-	cs.position = r.size * 0.5
-	body.add_child(cs)
-	body.add_child(_rect_poly(Vector2.ZERO, r.size, Color("26363a")))
-	var bands := int(minf(r.size.y, 200.0) / 44.0)
-	for j in range(1, bands):
-		body.add_child(_rect_poly(Vector2(0, 14 + j * 44), Vector2(r.size.x, 8), Color(0, 0, 0, 0.18)))
-	body.add_child(_rect_poly(Vector2.ZERO, Vector2(r.size.x, minf(14.0, r.size.y)), Color("3f9a62")))
-	body.add_child(_rect_poly(Vector2.ZERO, Vector2(r.size.x, 4), Color("93e0a4")))
-	add_child(body)
-
-
-func _add_walls() -> void:
-	for x in [-140.0, WORLD_RIGHT]:
-		var wall := StaticBody2D.new()
-		wall.collision_layer = Layers.WORLD
-		wall.collision_mask = 0
-		wall.position = Vector2(x, -600)
-		var cs := CollisionShape2D.new()
-		var rs := RectangleShape2D.new()
-		rs.size = Vector2(140, 2400)
-		cs.shape = rs
-		cs.position = rs.size * 0.5
-		wall.add_child(cs)
-		add_child(wall)
-
-
-func _rect_poly(pos: Vector2, size: Vector2, color: Color) -> Polygon2D:
-	var p := Polygon2D.new()
-	p.polygon = PackedVector2Array([Vector2(0, 0), Vector2(size.x, 0), size, Vector2(0, size.y)])
-	p.position = pos
-	p.color = color
-	return p
-
-
-func _add_decor() -> void:
-	# Dim background saplings and ferns on the big ground slabs (silhouettes, behind gameplay).
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	for r in SOLIDS:
-		if r.size.x < 500.0:
-			continue
-		var x := r.position.x + 90.0
-		while x < r.end.x - 60.0:
-			var h := rng.randf_range(70.0, 150.0)
-			var trunk := _rect_poly(Vector2(x - 4, r.position.y - h), Vector2(8, h), Color("17302f"))
-			trunk.z_index = -2
-			add_child(trunk)
-			var canopy := Polygon2D.new()
-			var pts := PackedVector2Array()
-			var rad := rng.randf_range(34.0, 56.0)
-			for i in 12:
-				var a := TAU * float(i) / 12.0
-				pts.append(Vector2(cos(a) * rad, sin(a) * rad * 0.8))
-			canopy.polygon = pts
-			canopy.position = Vector2(x, r.position.y - h - 8)
-			canopy.color = Color("1d4a43")
-			canopy.z_index = -2
-			add_child(canopy)
-			x += rng.randf_range(170.0, 300.0)
-
-
-func _build_background() -> void:
-	var sky_layer := CanvasLayer.new()
-	sky_layer.layer = -20
-	add_child(sky_layer)
-	var sky := Polygon2D.new()
-	sky.polygon = PackedVector2Array([Vector2(-400, -400), Vector2(2400, -400), Vector2(2400, 1200), Vector2(-400, 1200)])
-	sky.vertex_colors = PackedColorArray([Color("08161e"), Color("08161e"), Color("236a5c"), Color("236a5c")])
-	sky_layer.add_child(sky)
-	var moon := Polygon2D.new()
-	var mpts := PackedVector2Array()
-	for i in 28:
-		var a := TAU * float(i) / 28.0
-		mpts.append(Vector2(cos(a), sin(a)) * 70.0)
-	moon.polygon = mpts
-	moon.position = Vector2(1000, 170)
-	moon.color = Color("e8f6ee")
-	sky_layer.add_child(moon)
-	var halo := Polygon2D.new()
-	var hpts := PackedVector2Array()
-	for i in 28:
-		var a := TAU * float(i) / 28.0
-		hpts.append(Vector2(cos(a), sin(a)) * 150.0)
-	halo.polygon = hpts
-	halo.position = moon.position
-	halo.color = Color(0.7, 0.95, 0.9, 0.08)
-	var mat := CanvasItemMaterial.new()
-	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	halo.material = mat
-	sky_layer.add_child(halo)
-
-	_add_parallax(0.12, Color("1a4455"), 650.0, "peaks", 11, -30)
-	_add_parallax(0.30, Color("153a41"), 650.0, "pines", 22, -28)
-	_add_parallax(0.55, Color("0f2a31"), 690.0, "pines_tall", 33, -26)
-	_add_parallax(0.85, Color(0.75, 1.0, 0.95, 0.05), 640.0, "fog", 44, -24)
-
-
-func _add_parallax(scroll: float, color: Color, base_y: float, kind: String, seed_value: int, z: int) -> void:
-	var p := Parallax2D.new()
-	p.scroll_scale = Vector2(scroll, 1.0)
-	p.repeat_size = Vector2(REPEAT_W, 0)
-	p.repeat_times = 3
-	p.z_index = z
-	var shapes := Node2D.new()
-	p.add_child(shapes)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var polys: Array[PackedVector2Array] = []
-	match kind:
-		"peaks":
-			var pts := PackedVector2Array()
-			pts.append(Vector2(0, base_y + 600))
-			var x := 0.0
-			while x <= REPEAT_W:
-				var h := 140.0 + 90.0 * sin(TAU * 2.0 * x / REPEAT_W) + 50.0 * sin(TAU * 5.0 * x / REPEAT_W + 1.0)
-				pts.append(Vector2(x, base_y - h))
-				x += 60.0
-			pts.append(Vector2(REPEAT_W, base_y + 600))
-			polys.append(pts)
-		"pines", "pines_tall":
-			var tall := kind == "pines_tall"
-			var x := 60.0
-			while x < REPEAT_W - 120.0:
-				var h := rng.randf_range(210.0, 300.0) if tall else rng.randf_range(120.0, 200.0)
-				var w := h * 0.38
-				for tier in 3:
-					var ty := base_y - h * (0.35 + 0.25 * tier)
-					var tw := w * (1.0 - 0.28 * tier)
-					polys.append(PackedVector2Array([Vector2(x - tw, ty + h * 0.3), Vector2(x + tw, ty + h * 0.3), Vector2(x, ty - h * 0.12)]))
-				polys.append(PackedVector2Array([Vector2(x - 5, base_y), Vector2(x + 5, base_y), Vector2(x + 5, base_y - h * 0.4), Vector2(x - 5, base_y - h * 0.4)]))
-				x += rng.randf_range(90.0, 170.0) if tall else rng.randf_range(60.0, 110.0)
-		"fog":
-			for i in 5:
-				var fx := rng.randf_range(0.0, REPEAT_W - 400.0)
-				var fy := base_y - rng.randf_range(0.0, 120.0)
-				polys.append(PackedVector2Array([Vector2(fx, fy), Vector2(fx + 380, fy - 10), Vector2(fx + 340, fy + 40), Vector2(fx + 20, fy + 36)]))
-	shapes.draw.connect(func() -> void:
-		for poly in polys:
-			shapes.draw_colored_polygon(poly, color))
-	add_child(p)
+	if level_id == "sanctum":
+		GameState.slides_mode = "ending"
+		get_tree().change_scene_to_file(GameState.INTRO_PATH)
+	else:
+		get_tree().change_scene_to_file(GameState.MAP_PATH)

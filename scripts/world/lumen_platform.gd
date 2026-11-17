@@ -11,6 +11,7 @@ var revealed: bool = false
 var _timer: float = 0.0
 var _shape: CollisionShape2D
 var _fill: Node2D
+var _glow: Polygon2D
 
 
 func _ready() -> void:
@@ -27,14 +28,9 @@ func _ready() -> void:
 
 	_fill = Node2D.new()
 	add_child(_fill)
-	var body := Polygon2D.new()
-	body.polygon = PackedVector2Array([Vector2(0, 0), Vector2(size.x, 0), Vector2(size.x, size.y), Vector2(0, size.y)])
-	body.color = Color("7fe0ff")
-	_fill.add_child(body)
-	var edge := Polygon2D.new()
-	edge.polygon = PackedVector2Array([Vector2(0, 0), Vector2(size.x, 0), Vector2(size.x, 4), Vector2(0, 4)])
-	edge.color = Color("e6fbff")
-	_fill.add_child(edge)
+	Draw.poly(_fill, [Vector2(0, 0), Vector2(size.x, 0), Vector2(size.x - 6, size.y), Vector2(6, size.y)], Color("b8f0ff"), Color("4aa8e0"), Color(0.8, 0.97, 1.0, 0.95), 2.0)
+	Draw.poly(_fill, [Vector2(4, 2), Vector2(size.x - 4, 2), Vector2(size.x - 4, 6), Vector2(4, 6)], Color(1, 1, 1, 0.8), Color(1, 1, 1, 0.3), Color(0, 0, 0, 0), 0.0)
+	_glow = Draw.glow(_fill, size.x * 0.8, Color(0.5, 0.9, 1.0, 0.45), Vector2(size.x * 0.5, size.y * 0.5))
 	_fill.modulate.a = DARK_ALPHA
 
 

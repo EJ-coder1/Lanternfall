@@ -1,96 +1,108 @@
 # Lanternfall: Echoes of the Sunken Crown. Game Design Document
 
-Version 0.1 (vertical slice). Status of each item is in `README.md`.
+Version 0.2. What is verified and what is not is in `README.md`.
 
 ## 1. Concept and pillars
 
-You are the Wickbearer, carrier of a lantern-blade, walking through a land where the old guardian lights have gone out. Light is both weapon and key.
+You are the Wickbearer, carrier of a lantern-blade, walking through a land where the guardian lights have gone out.
+Light is both weapon and key.
 
-1. **Light is the verb.** Flare fights and opens routes. Lumen platforms exist only while lit.
-2. **Fair fights.** Every dangerous move is telegraphed and followed by a punish window.
-3. **Thumb-first.** Short stretches between lantern posts, big touch buttons, no tiny precision input.
-4. **Original identity.** See `STEAL_LIKE_AN_ARTIST.md`.
+1. **Light is the verb.** Your lantern lights the world. Flare fights and opens routes. Hidden stones are solid only while lit.
+2. **Fair fights.** Every dangerous move is telegraphed (a warning zone or a visible wind-up) and followed by a punish window.
+3. **Thumb-first.** Short stretches between lantern posts, big touch buttons, a contextual USE button.
+4. **Build your own hero.** Weapons change how you fight, armor changes how long you survive, charms bend the rules.
+5. **Original identity.** See `STEAL_LIKE_AN_ARTIST.md`.
 
-## 2. Platform and audience
+## 2. Story
 
-Android phones in landscape, plus desktop for development. Built for low-end hardware: Compatibility renderer, no textures, flat vector shapes, small audio. Audience: teens and adults who like action platformers.
+Four guardian lanterns once held the dark back. The Sunken Crown fell, the Hollowing began and the lights went out.
+The Wickbearer wakes in the old forest holding a blade whose pommel still burns. Four Sun Sigils, each held by a
+guardian twisted by the dark, must be won back to relight the Crown.
 
-## 3. Story and characters
+| Region | Look | Guardian | Story beat |
+|---|---|---|---|
+| Emerald Wilds | moonlit forest, fireflies, green moss | The Rootmother | Orla gives you the lantern's purpose |
+| Glimmerdeep Caverns | blue crystal, glass bats, motes | The Crystal Warden | Miner Tam's lost lamps |
+| Ashen Keep | red brick, torches, embers | The Ash Regent | Smith Dorrin reopens his forge |
+| The Sunken Crown | violet marble, braziers, stars | The Hollow King | Sage Veyra points the way up |
 
-Ancient guardian lights once held the dark back. The last one failed and the Hollowing began. The Wickbearer finds the Wickblade, a sword whose pommel is a lantern, and follows the guardians' trail toward the Sunken Crown.
+## 3. Core loop
 
-- **Wickbearer:** hooded traveler, teal tunic, amber scarf. Name to be chosen.
-- **Gloombacks:** shelled crawlers bred by the dark, purple shells with pale spore patches and amber eyes.
-- Planned: a lantern keeper NPC at posts, region guardians as bosses.
+Explore, fight or avoid, collect shards, light posts to save, use Flare to open routes and secrets, open chests,
+talk to people for quests and shops, spend shards on gear, beat the guardian, clear the region, unlock the next.
 
-## 4. Core loop
-
-Explore, fight or avoid, collect Glimmer Shards, light posts to save, use Flare to reveal routes and secrets, reach the objective.
-
-## 5. Movement and combat (implemented values)
+## 4. Player
 
 | Item | Value |
 |---|---|
-| Run speed | 270 px/s, accel 2000, decel 2600, air accel 1500 |
-| Jump | velocity 560, gravity 1600 (x1.25 falling), tap cut 0.45, rise about 98 px |
-| Coyote time / jump buffer | 0.10 s / 0.12 s |
-| Sword | 0.30 s swing, hit window 0.07 to 0.20 s, 1 damage, one hit per target per swing, attack allowed in air |
-| Hurt | 1 damage, 1.1 s invulnerability, 0.25 s stun, knockback |
-| Health / light | 5 hearts / 100 light |
+| Health / light | 100 (more with armor and charms) / 100 |
+| Run, jump | 270 px/s, rise 98px, coyote time 0.10s, jump buffer 0.12s |
+| Dash | 0.18s, 640 px/s, 0.30s invulnerable, 0.65s cooldown |
+| Combo | 3 hits within 0.4s; the third does x1.5 damage and knockback |
+| Flare | 25 light, 20 damage, reveals hidden stones for 8s |
+| Hurt | 1.1s invulnerability, 0.25s stun; armor reduces damage by a percentage, never below 1 |
 
-## 6. Magic and progression
+## 5. Gear (all in `item_db.gd`)
 
-- **Flare** (done): costs 25 light, regenerates 9/s, travels 560 px/s for 1.5 s, deals 2 damage, reveals Lumen platforms within 130 px for 7 s (they flicker for the last 1.2 s).
-- Planned: Frost, Storm and Arcane variants with their own costs, effects and upgrades.
-- **Progression** (planned): shards buy health, light and attack upgrades at posts. Only the shard counter exists today.
+| Weapon | Damage | Swing | Reach | Notes |
+|---|---|---|---|---|
+| Wickblade | 12 | 0.30s | 50 | balanced starter |
+| Dusk Daggers | 7 | 0.20s | 40 | very fast, refills light |
+| Sunlance | 15 | 0.40s | 96 | long thrust |
+| Cinder Maul | 28 | 0.62s | 72 | breaks guard shields, big knockback |
+| Hollowbane | 22 | 0.44s | 78 | wide arcs |
 
-## 7. Enemies and bosses
+Armor: Traveler's Cloak (0%), Leather Vest (10%, +15 health), Ironbark Mail (20%, +30), Cinder Plate (30%, +45), Sunforged (40%, +60).
+Charms: Lantern (light regen +60%), Ember (Flare +50%), Vital (+30 health), Fortune (+50% shard drops).
+Weapons upgrade three times at the smith: +20% damage each, 100/200/300 shards for cheap weapons, more for rare ones.
 
-- **Gloomback Crawler** (done). Patrol, notice within 280 px, chase, 0.55 s windup (squash, shudder, flashing eyes), 0.28 s lunge, 0.65 s harmless recovery. 3 hit points. Drops a shard.
-- Planned: Cinder Wisp (flying), Ashplate Guard (armored), elite variants.
-- Planned boss: the Rootmother, with root-slam telegraphs and two phases.
+## 6. Enemies
 
-## 8. World
+| Enemy | Where | Behavior and tell |
+|---|---|---|
+| Gloomback Crawler | Wilds, Caverns | patrols, chases, shudders 0.55s, lunges, then is harmless while recovering |
+| Cinder Wisp | Wilds, Keep, Sanctum | floats, keeps its distance, glows brighter before each fireball |
+| Glimmer Bat | Caverns, Sanctum | hangs, shivers 0.45s, dives where you stood, flies back |
+| Crystal Spitter | Caverns, Sanctum | rooted; charges its core, then fires a fan of three shards |
+| Ashplate Guard | Keep, Sanctum | shield blocks sword hits from the front; Flare, back hits, or heavy weapons beat it; slam shows a red zone |
+| Hollow Husk | Sanctum | two-swing combo, each swing shows a red zone first |
 
-1. **Emerald Wilds** (slice: Lanternroot Hollow, about 4000 px wide, 2 posts, 5 enemies, 21 shards, 1 secret)
-2. Crystal Caverns
-3. Kingdom of Ash
-4. Frostbound Mountains
-5. Ancient Sky Temple
+## 7. Bosses
 
-Regions beyond the first are design targets only.
-
-## 9. UI and controls
-
-| Action | Keyboard | Gamepad | Touch |
+| Boss | HP | Attacks | Phase 2 |
 |---|---|---|---|
-| Move | A/D or arrows | D-pad or left stick | left and right buttons, bottom left |
-| Jump | Space, W, Up | A | JUMP, bottom right |
-| Slash | J or X | X | SLASH |
-| Flare | K or C | B | FLARE |
-| Pause | Esc or P | Start | II, top right |
+| The Rootmother | 300 | erupting roots under you, lobbed seeds, wide arm sweep | below 50%: more roots, more seeds, summons two crawlers |
+| The Crystal Warden | 380 | shard fans, crystal rain, a full-arena dash | below 50%: bigger fans, more crystals |
+| The Ash Regent | 460 | ground waves to jump, leaping slam, fireball volleys, sword combo | below 50%: double waves, fire pillars |
+| The Hollow King | 620 | teleport slam, columns of void, shard rings | below 66%: two husks; below 33%: wisps, denser attacks |
 
-Menu: Continue, New Game, Settings (music, effects, touch controls Auto/Always/Never), Credits, Exit. HUD: hearts, light bar with a marker at one Flare cost, shard count, hint toasts.
+Fights start when you cross the arena trigger: the gate closes, the camera locks, the boss speaks, the music changes.
+Dying resets the fight. Beating the boss opens the gate, unlocks the exit portal and showers shards.
 
-## 10. Art and audio direction
+## 8. Quests
 
-Cold teal world, warm amber for anything interactive, cyan for light-made things, purple for enemies. Parallax layers: moon, far peaks, two pine layers, drifting fog, fireflies. Current art is **temporary placeholder geometry** drawn in code. Audio is generated by `tools/generate_audio.py`: 16 effects and one ambient loop, also temporary.
+Story: A Spark in the Hollow, Heart of the Hollow, Under Glass Hills, Ashes of the Keep, The Sunken Crown.
+Side: Gloom Cleanup, Lost Lamps, Bat Hunt, Ember Cores, Shield Breaker, Treasure Hunter.
+Quests catch up on goals you already reached, so skipping an NPC never blocks the story.
 
-## 11. Technical architecture
+## 9. Economy (measured by script)
 
-- Godot 4.4, GDScript, GL Compatibility renderer.
-- Autoloads: `GameState` (run state, input map, settings), `SaveSystem` (atomic JSON save), `Sfx` (sound pool, music).
-- Scenes are thin shells. Nodes and shapes are built in code, which keeps the project text-only and diff-friendly. Move to hand-authored scenes and sprite sheets when real art arrives.
-- The level layout is data: rectangles, positions and ids at the top of `scripts/levels/level.gd`.
-- Collision layers are named in `scripts/managers/layers.gd`.
+A full playthrough earns about 2,900 shards (1,400 from the world, 1,500 from quests). All gear costs 4,160 and all weapon
+upgrades about 3,400, so a player can afford roughly 40% of everything and must choose a build.
 
-## 12. Milestones and risks
+## 10. Technical
 
-| Milestone | Scope |
+Godot 4.4, GDScript, Compatibility renderer. Autoloads: `GameState` (state, gear, quests, saves, input), `SaveSystem`, `Sfx`.
+Everything is data-driven: items, quests, story, biomes and regions are plain data. `LevelBuilder` turns a region's segment
+list into geometry and validates it (gap at most 150px, step at most 80px, objects on ground), and the tests prove the limits
+with real physics. Saves are JSON (version 2, old version 1 still loads).
+
+## 11. Roadmap
+
+| Step | Scope |
 |---|---|
-| M1 (done) | Vertical slice, tests, docs |
-| M2 | Real art and animation, boss, device tuning |
-| M3 | Second region, shop and upgrades, second spell |
-| M4 | Android build on a real device, store prep |
+| Next | Play it on the phone; tune touch layout, boss damage and the shard economy from real play |
+| Then | Hand-painted sprites and animation; a second spell; more regions; ladders and moving platforms |
+| Later | Store listing, icon, trailer, trademark check on the name |
 
-Risks: Android build untested; touch feel unproven on a phone; placeholder art may hide readability problems; scope creep before the core loop is fun.
+Risks: balance has not been playtested by a person; real-device performance is unmeasured; scope grows faster than polish.

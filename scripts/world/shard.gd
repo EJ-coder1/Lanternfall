@@ -1,12 +1,12 @@
 class_name Shard
 extends Area2D
-## Glimmer Shard: collectible currency. One-time pickup keyed by id.
+## Glimmer Shard: collectible currency. Tracked by id so a collected shard never comes back.
 
 @export var shard_id: String = ""
+@export var amount: int = 1
 
 var _visual: Node2D
 var _t: float = 0.0
-var _base_y: float = 0.0
 
 
 func _ready() -> void:
@@ -14,30 +14,17 @@ func _ready() -> void:
 	collision_mask = Layers.PLAYER
 	var cs := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
-	circle.radius = 15.0
+	circle.radius = 18.0
 	cs.shape = circle
 	add_child(cs)
 	body_entered.connect(_on_body_entered)
-	_base_y = position.y
 	_t = randf() * TAU
-
 	_visual = Node2D.new()
 	add_child(_visual)
-	var glow := Polygon2D.new()
-	glow.polygon = PackedVector2Array([Vector2(0, -16), Vector2(12, 0), Vector2(0, 16), Vector2(-12, 0)])
-	glow.color = Color(1.0, 0.75, 0.3, 0.3)
-	var mat := CanvasItemMaterial.new()
-	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	glow.material = mat
-	_visual.add_child(glow)
-	var gem := Polygon2D.new()
-	gem.polygon = PackedVector2Array([Vector2(0, -10), Vector2(7, 0), Vector2(0, 10), Vector2(-7, 0)])
-	gem.color = Color("f2b84b")
-	_visual.add_child(gem)
-	var shine := Polygon2D.new()
-	shine.polygon = PackedVector2Array([Vector2(0, -8), Vector2(3, -1), Vector2(0, 2), Vector2(-3, -1)])
-	shine.color = Color("fff3c9")
-	_visual.add_child(shine)
+	var s := 1.0 + 0.12 * float(mini(amount, 6))
+	Draw.glow(_visual, 22.0 * s, Color(1.0, 0.75, 0.3, 0.45))
+	Draw.poly(_visual, [Vector2(0, -11 * s), Vector2(8 * s, 0), Vector2(0, 11 * s), Vector2(-8 * s, 0)], Color("ffe9a0"), Color("e8a030"), Color(0.3, 0.15, 0.02, 0.95), 1.6)
+	Draw.poly(_visual, [Vector2(0, -8 * s), Vector2(3.5 * s, -1), Vector2(0, 3 * s), Vector2(-3.5 * s, -1)], Color(1, 1, 1, 0.85), Color(1, 0.95, 0.8, 0.4), Color(0, 0, 0, 0), 0.0)
 
 
 func _process(delta: float) -> void:
@@ -49,6 +36,7 @@ func _process(delta: float) -> void:
 func _on_body_entered(body: Node) -> void:
 	if not (body is Player):
 		return
-	if GameState.collect_shard(shard_id):
-		Sfx.play("pickup", 0.04)
+	if GameState.collect_shard(shard_id, amount):
+		Sfx.play("pickup", 0.06)
+		Fx.burst(get_parent(), global_position, Color("ffe9a0"), 5, 110.0, 0.3, 2.5, 0.0)
 	queue_free()

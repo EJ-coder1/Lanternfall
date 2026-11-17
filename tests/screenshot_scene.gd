@@ -1,6 +1,6 @@
 extends Node
 ## Captures real rendered frames (needs a display, e.g. xvfb) for visual review.
-## Run: xvfb-run -a godot --path . --rendering-driver opengl3 res://tests/screenshot_scene.tscn
+## Run: xvfb-run -a godot --path . --rendering-driver opengl3 --resolution 1560x720 --fixed-fps 60 res://tests/screenshot_scene.tscn
 ## Output: /tmp/lanternfall_shots/*.png
 
 const OUT := "/tmp/lanternfall_shots/"
@@ -22,60 +22,99 @@ func _shot(shot_name: String) -> void:
 	print("saved ", shot_name, " ", img.get_size())
 
 
+func _level(id: String) -> Level:
+	var lv := (load(GameState.LEVEL_PATH) as PackedScene).instantiate() as Level
+	lv.level_id = id
+	add_child(lv)
+	await _frames(40)
+	return lv
+
+
+func _drop(lv: Node) -> void:
+	get_tree().paused = false
+	lv.queue_free()
+	await _frames(3)
+
+
+func _boss_shot(id: String, shot_name: String, frames_after: int) -> void:
+	GameState.new_game()
+	var lv := await _level(id)
+	var arena: Dictionary = lv.layout["arena"]
+	var p := lv.player
+	p._invuln = 99999.0
+	p.global_position = Vector2(float(arena["trigger_x"]), float(arena["floor_y"]) - 30.0)
+	await _frames(8)
+	lv.dialogue.finish()
+	await _frames(frames_after)
+	await _shot(shot_name)
+	await _drop(lv)
+
+
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT)
-	var gs := get_tree().root.get_node("GameState")
-	gs.new_game()
-	gs.touch_mode = 1
+	GameState.new_game()
+	GameState.touch_mode = 1
 
 	var menu: Control = load("res://scenes/main_menu/main_menu.tscn").instantiate()
 	add_child(menu)
-	await _frames(40)
-	await _shot("1_menu")
-	menu._show(menu._settings_panel)
-	await _frames(5)
-	await _shot("1b_settings")
-	menu._show(menu._credits_panel)
-	await _frames(5)
-	await _shot("1c_credits")
+	await _frames(60)
+	await _shot("01_menu")
 	menu.queue_free()
 	await _frames(3)
 
-	var level: Level = load("res://scenes/levels/lanternroot_hollow.tscn").instantiate()
-	add_child(level)
-	await _frames(70)
-	await _shot("2_start")
-
-	var p: Player = level.player
-	p._invuln = 9999.0
-	var e1: Crawler = level.enemies[0]
-	p.global_position = Vector2(e1.global_position.x - 170.0, 570)
-	p.velocity = Vector2.ZERO
-	var guard := 0
-	while e1.state != Crawler.State.WINDUP and guard < 400:
-		await get_tree().physics_frame
-		guard += 1
-	await _frames(18)
-	await _shot("3_enemy_windup")
-
-	p.global_position = Vector2(1860, 570)
-	p.velocity = Vector2.ZERO
-	p.facing = 1
-	gs.set_mana(100.0)
-	await _frames(40)
-	Input.action_press("magic")
-	await _frames(2)
-	Input.action_release("magic")
-	await _frames(12)
-	await _shot("4_flare_in_flight")
-	await _frames(20)
-	p.global_position = Vector2(2200, 470)
-	p.velocity = Vector2.ZERO
+	GameState.unlock_level("caverns")
+	GameState.complete_level("wilds")
+	var map: Control = load("res://scenes/world_map/world_map.tscn").instantiate()
+	add_child(map)
 	await _frames(30)
-	await _shot("5_lit_bridge")
+	await _shot("02_map")
+	map.queue_free()
+	await _frames(3)
 
-	p.global_position = Vector2(3700, 360)
-	p.velocity = Vector2.ZERO
+	GameState.new_game()
+	var lv := await _level("wilds")
+	lv.player.global_position = Vector2(420, 570)
+	await _frames(70)
+	await _shot("03_wilds_orla")
+	lv.player.global_position = Vector2(1500, 570)
 	await _frames(40)
-	await _shot("6_sigil_shrine")
+	var c: Enemy = null
+	for e in lv.enemies:
+		if e.enemy_id.ends_with("e02") or e.kind == "crawler":
+			c = e
+			break
+	await _shot("04_wilds_mid")
+	lv.dialogue.play([["Orla", "You are awake. Good. The roots were not kind to the last traveler."]])
+	await _frames(40)
+	await _shot("05_dialogue")
+	lv.dialogue.finish()
+	GameState.add_shards(600)
+	GameState.give_item("cinder_maul", false)
+	GameState.give_item("ironbark_mail", false)
+	GameState.give_item("ember_charm", false)
+	lv.open_shop("Keeper Orla", ["leather_vest", "dusk_daggers", "lantern_charm", "vital_charm"], false)
+	await _frames(10)
+	await _shot("06_shop")
+	lv.menu_overlay.open_tab("gear")
+	await _frames(6)
+	await _shot("07_gear")
+	lv.menu_overlay.open_tab("quests")
+	await _frames(6)
+	await _shot("08_quests")
+	lv.menu_overlay.close_overlay()
+	await _drop(lv)
+
+	for pair in [["caverns", 2400], ["keep", 2000], ["sanctum", 2000]]:
+		GameState.new_game()
+		var lv2 := await _level(String(pair[0]))
+		lv2.player._invuln = 99999.0
+		lv2.player.global_position = Vector2(float(pair[1]), 560)
+		await _frames(90)
+		await _shot("10_region_" + String(pair[0]))
+		await _drop(lv2)
+
+	await _boss_shot("wilds", "20_boss_rootmother", 150)
+	await _boss_shot("caverns", "21_boss_warden", 200)
+	await _boss_shot("keep", "22_boss_regent", 200)
+	await _boss_shot("sanctum", "23_boss_king", 200)
 	get_tree().quit(0)

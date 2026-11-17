@@ -1,22 +1,52 @@
 extends Control
-## Main menu: Continue, New Game, Settings, Credits, Exit. Built in code (no binary UI assets).
+## Main menu over a living scenery backdrop: Continue, New Game, Settings, Credits, Exit.
 
-var _continue_btn: Button
 var _panels: Array[Control] = []
 var _main_box: Control
-var _settings_panel: Control
-var _credits_panel: Control
+var _settings_box: Control
+var _credits_box: Control
+var _continue_btn: Button
 
 
 func _ready() -> void:
-	theme = UiTheme.make()
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_build_background()
+	theme = UiKit.theme()
+	UiKit.full_rect(self)
+	var biome := BiomeDB.get_biome("wilds")
+	Scenery.sky(self, biome, Vector2(get_viewport_rect().size.x * 0.88, 130))
+	var world := Node2D.new()
+	add_child(world)
+	Scenery.parallax(world, biome, true)
+	var amb := Scenery.ambient_particles(biome, GameState.quality)
+	amb.position = Vector2(640, 380)
+	amb.emission_rect_extents = Vector2(760, 380)
+	amb.local_coords = true
+	add_child(amb)
+	_add_vignette()
 	_build_main()
 	_build_settings()
 	_build_credits()
 	_show(_main_box)
 	Sfx.play_music("wilds")
+
+
+func _add_vignette() -> void:
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0.75)])
+	g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 256
+	t.height = 256
+	var v := TextureRect.new()
+	v.texture = t
+	v.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	v.stretch_mode = TextureRect.STRETCH_SCALE
+	UiKit.full_rect(v)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(v)
 
 
 func _show(panel: Control) -> void:
@@ -26,62 +56,16 @@ func _show(panel: Control) -> void:
 		_continue_btn.disabled = not SaveSystem.has_save()
 
 
-func _build_background() -> void:
-	var grad := Gradient.new()
-	grad.colors = PackedColorArray([Color("08161e"), Color("1c5a52")])
-	grad.offsets = PackedFloat32Array([0.0, 1.0])
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.fill_from = Vector2(0, 0)
-	tex.fill_to = Vector2(0, 1)
-	tex.width = 4
-	tex.height = 256
-	var bg := TextureRect.new()
-	bg.texture = tex
-	bg.stretch_mode = TextureRect.STRETCH_SCALE
-	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-
-	var flies := CPUParticles2D.new()
-	flies.position = Vector2(640, 420)
-	flies.amount = 44
-	flies.lifetime = 6.0
-	flies.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	flies.emission_rect_extents = Vector2(700, 340)
-	flies.gravity = Vector2(0, -6)
-	flies.initial_velocity_min = 4.0
-	flies.initial_velocity_max = 14.0
-	flies.scale_amount_min = 2.0
-	flies.scale_amount_max = 4.0
-	flies.color = Color(1.0, 0.82, 0.45, 0.8)
-	add_child(flies)
-
-
-func _title_block() -> Control:
-	var box := VBoxContainer.new()
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var t := Label.new()
-	t.text = "LANTERNFALL"
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 84)
-	t.add_theme_color_override("font_color", UiTheme.AMBER)
-	t.add_theme_color_override("font_outline_color", Color("0b1a20"))
-	t.add_theme_constant_override("outline_size", 10)
-	var s := Label.new()
-	s.text = "Echoes of the Sunken Crown"
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	s.add_theme_font_size_override("font_size", 30)
-	s.add_theme_color_override("font_color", Color("bfe9df"))
-	box.add_child(t)
-	box.add_child(s)
-	return box
+func _centered() -> CenterContainer:
+	var c := CenterContainer.new()
+	UiKit.full_rect(c)
+	add_child(c)
+	_panels.append(c)
+	return c
 
 
 func _menu_button(text: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(380, 62)
+	var b := UiKit.button(text, Vector2(400, 64))
 	b.pressed.connect(func() -> void:
 		Sfx.play("ui_click")
 		cb.call())
@@ -89,104 +73,64 @@ func _menu_button(text: String, cb: Callable) -> Button:
 
 
 func _build_main() -> void:
+	var c := _centered()
+	_main_box = c
 	var v := VBoxContainer.new()
-	v.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	v.grow_vertical = Control.GROW_DIRECTION_BOTH
 	v.add_theme_constant_override("separation", 12)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(_title_block())
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 24)
-	v.add_child(gap)
-	_continue_btn = _menu_button("Continue", _on_continue)
-	v.add_child(_continue_btn)
-	v.add_child(_menu_button("New Game", _on_new_game))
-	v.add_child(_menu_button("Settings", func() -> void: _show(_settings_panel)))
-	v.add_child(_menu_button("Credits", func() -> void: _show(_credits_panel)))
-	if not OS.has_feature("web"):
-		v.add_child(_menu_button("Exit", func() -> void: get_tree().quit()))
-	add_child(v)
-	_main_box = v
-	_panels.append(v)
-
-
-func _panel_shell(title: String) -> Array:
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 16)
-	panel.add_child(v)
-	center.add_child(panel)
-	var t := Label.new()
-	t.text = title
+	c.add_child(v)
+	var lantern := UiKit.icon_rect("ui_light", 84)
+	lantern.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(lantern)
+	var t := UiKit.label("LANTERNFALL", 92, UiKit.GOLD, true)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 40)
-	t.add_theme_color_override("font_color", UiTheme.AMBER)
+	t.add_theme_color_override("font_outline_color", Color(0.02, 0.05, 0.06, 0.95))
+	t.add_theme_constant_override("outline_size", 14)
 	v.add_child(t)
-	add_child(center)
-	_panels.append(center)
-	return [center, v]
-
-
-func _slider_row(label_text: String, value: float, on_change: Callable) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
-	var l := Label.new()
-	l.text = label_text
-	l.custom_minimum_size = Vector2(160, 0)
-	var s := HSlider.new()
-	s.min_value = 0.0
-	s.max_value = 1.0
-	s.step = 0.05
-	s.value = value
-	s.custom_minimum_size = Vector2(340, 40)
-	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.value_changed.connect(on_change)
-	s.drag_ended.connect(func(_changed: bool) -> void: Sfx.play("ui_click"))
-	row.add_child(l)
-	row.add_child(s)
-	return row
+	var s := UiKit.label("Echoes of the Sunken Crown", 30, Color("cfe8e0"), true)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	s.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	s.add_theme_constant_override("outline_size", 8)
+	v.add_child(s)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 18)
+	v.add_child(gap)
+	var holder := VBoxContainer.new()
+	holder.add_theme_constant_override("separation", 10)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(holder)
+	_continue_btn = _menu_button("Continue", _on_continue)
+	holder.add_child(_continue_btn)
+	holder.add_child(_menu_button("New Game", _on_new_game))
+	holder.add_child(_menu_button("Settings", func() -> void: _show(_settings_box)))
+	holder.add_child(_menu_button("Credits", func() -> void: _show(_credits_box)))
+	if not OS.has_feature("web"):
+		holder.add_child(_menu_button("Exit", func() -> void: get_tree().quit()))
 
 
 func _build_settings() -> void:
-	var shell := _panel_shell("Settings")
-	_settings_panel = shell[0]
-	var v: VBoxContainer = shell[1]
-	v.add_child(_slider_row("Music", GameState.music_volume, func(x: float) -> void:
-		GameState.music_volume = x
-		Sfx.apply_volumes()))
-	v.add_child(_slider_row("Effects", GameState.sfx_volume, func(x: float) -> void:
-		GameState.sfx_volume = x
-		Sfx.apply_volumes()))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
-	var l := Label.new()
-	l.text = "Touch controls"
-	l.custom_minimum_size = Vector2(160, 0)
-	var opt := OptionButton.new()
-	opt.add_item("Auto", 0)
-	opt.add_item("Always show", 1)
-	opt.add_item("Never show", 2)
-	opt.selected = GameState.touch_mode
-	opt.item_selected.connect(func(i: int) -> void: GameState.touch_mode = i)
-	row.add_child(l)
-	row.add_child(opt)
-	v.add_child(row)
-	v.add_child(_menu_button("Back", func() -> void:
-		GameState.save_settings()
-		_show(_main_box)))
+	var c := _centered()
+	_settings_box = c
+	var panel := PanelContainer.new()
+	c.add_child(panel)
+	var sp := SettingsPanel.new()
+	sp.closed.connect(func() -> void: _show(_main_box))
+	panel.add_child(sp)
 
 
 func _build_credits() -> void:
-	var shell := _panel_shell("Credits")
-	_credits_panel = shell[0]
-	var v: VBoxContainer = shell[1]
-	var body := Label.new()
-	body.text = "Lanternfall\nAn original game by EJ.\n\nCode, placeholder art and audio: original, generated for this project.\nEngine: Godot (MIT License).\n\nThis is a vertical slice. Art and audio are temporary."
+	var c := _centered()
+	_credits_box = c
+	var panel := PanelContainer.new()
+	c.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+	var t := UiKit.label("Credits", 40, UiKit.GOLD, true)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var body := UiKit.label("Lanternfall\nAn original game by EJ.\n\nCode, art and audio: original, generated for this project.\nFonts: Cinzel and Nunito (SIL Open Font License).\nEngine: Godot (MIT License).", 24)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.custom_minimum_size = Vector2(620, 0)
+	body.custom_minimum_size = Vector2(720, 0)
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(body)
 	v.add_child(_menu_button("Back", func() -> void: _show(_main_box)))
@@ -194,11 +138,12 @@ func _build_credits() -> void:
 
 func _on_new_game() -> void:
 	GameState.new_game()
-	get_tree().change_scene_to_file(GameState.LEVEL_PATH)
+	GameState.slides_mode = "intro"
+	get_tree().change_scene_to_file(GameState.INTRO_PATH)
 
 
 func _on_continue() -> void:
 	if SaveSystem.load_game():
-		get_tree().change_scene_to_file(GameState.LEVEL_PATH)
+		get_tree().change_scene_to_file(GameState.MAP_PATH)
 	else:
 		_continue_btn.disabled = true

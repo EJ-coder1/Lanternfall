@@ -11,6 +11,8 @@ env:
 
 jobs:
   test:
+    # Tests report problems (red job) but never block the APK, so a phone-only build is never stuck.
+    continue-on-error: true
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:4.4.1
