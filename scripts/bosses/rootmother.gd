@@ -3,6 +3,7 @@ extends Boss
 ## Boss of the Emerald Wilds. Slow and huge: erupting roots, lobbed seeds, a wide arm sweep, and summoned crawlers.
 
 var _arm: Node2D
+var _rear_arm: Node2D
 var _heart: Node2D
 var _swing: float = -1.0
 
@@ -34,7 +35,9 @@ func _on_phase(p: int) -> void:
 
 func _attack_cycle() -> void:
 	await wait(1.5 if phase == 1 else 0.9)
-	match rng.randi_range(0, 2):
+	match rng.randi_range(0, 3 if phase >= 2 else 2):
+		3:
+			await _thorn_ring()
 		0:
 			await _roots()
 		1:
@@ -56,13 +59,15 @@ func _roots() -> void:
 
 
 func _seeds() -> void:
+	cue_cast(0.28)
+	await wait(0.28)
 	var count := 5 if phase == 1 else 8
 	for i in count:
 		face_player()
 		var target := Vector2(clamp_x(player_x() + rng.randf_range(-220.0, 220.0)), floor_y - 10.0)
 		fire_arc(global_position + Vector2(dir * 30, -140), target, 1.1, 900.0, 12, Color("a8e84a"), 10.0)
 		await wait(0.28)
-	await wait(0.6)
+	await wait(0.32)
 
 
 func _sweep() -> void:
@@ -95,24 +100,61 @@ func _build_visual() -> void:
 	Draw.poly(_visual, [Vector2(6, -150), Vector2(14, -172), Vector2(24, -150)], Color("6ab050"), Color("2a6a2c"), Color(0.02, 0.1, 0.02, 0.9), 1.6)
 	Draw.poly(_visual, [Vector2(6, -142), Vector2(22, -142), Vector2(22, -134), Vector2(6, -134)], Color("e8ff9a"), Color("9ae04a"), Color(0, 0, 0, 0), 0.0)
 	Draw.glow(_visual, 18.0, Color(0.8, 1.0, 0.4, 0.7), Vector2(14, -138))
+	add_mask(0, Vector2(0, -143), Vector2(75, 57))
 	_arm = Node2D.new()
 	_arm.position = Vector2(34, -128)
 	_visual.add_child(_arm)
 	Draw.poly(_arm, [Vector2(-8, -8), Vector2(60, -4), Vector2(112, 10), Vector2(104, 22), Vector2(56, 14), Vector2(-8, 12)], Color("7a5a3c"), Color("3a2616"), Color(0.04, 0.02, 0.01, 0.95), 2.2)
 	Draw.poly(_arm, [Vector2(100, 8), Vector2(126, 0), Vector2(122, 14), Vector2(130, 26), Vector2(108, 24)], Color("8a6648"), Color("3a2616"), Color(0.04, 0.02, 0.01, 0.95), 1.8)
-	var back := Node2D.new()
-	back.position = Vector2(-34, -126)
-	_visual.add_child(back)
-	Draw.poly(back, [Vector2(8, -8), Vector2(-52, -2), Vector2(-96, 20), Vector2(-88, 30), Vector2(-48, 14), Vector2(8, 12)], Color("6a4a32"), Color("2e1c10"), Color(0.04, 0.02, 0.01, 0.95), 2.2)
-	if GameState.quality == 0:
-		_heart.add_child(Fx.make_light(Color(1.0, 0.85, 0.4), 320.0, 0.9))
+	_rear_arm = Node2D.new()
+	_rear_arm.position = Vector2(-34, -126)
+	_visual.add_child(_rear_arm)
+	Draw.poly(_rear_arm, [Vector2(8, -8), Vector2(-52, -2), Vector2(-96, 20), Vector2(-88, 30), Vector2(-48, 14), Vector2(8, 12)], Color("6a4a32"), Color("2e1c10"), Color(0.04, 0.02, 0.01, 0.95), 2.2)
+	_heart.add_child(Fx.make_light(Color(1.0, 0.85, 0.4), 320.0, 0.9))
 
 
-func _animate(_delta: float) -> void:
-	_visual.scale.x = float(dir)
-	_heart.scale = Vector2.ONE * (1.0 + sin(_time * 3.0) * 0.1)
+func _animate(delta: float) -> void:
+	_visual.scale = Vector2(float(dir) * form_scale, form_scale)
+	var cast := casting_weight()
+	_heart.scale = Vector2.ONE * (1.0 + sin(_time * 3.0) * 0.07 + cast * 0.25)
+	var angle := sin(_time * 1.5) * 0.08 - cast * 0.60
 	if _swing >= 0.0:
-		_swing += _delta
-		_arm.rotation = lerpf(0.2, -1.2, clampf(_swing / 0.85, 0.0, 1.0)) if _swing < 0.85 else lerpf(-1.2, 0.9, clampf((_swing - 0.85) / 0.15, 0.0, 1.0))
-	else:
-		_arm.rotation = lerpf(_arm.rotation, sin(_time * 1.5) * 0.08, 0.15)
+		_swing += delta
+		angle = strike_pose(_swing, 0.85, 0.12, -1.2, 0.33, 0.66)
+	turn_joint(_arm, angle, delta)
+	turn_joint(_rear_arm, cast * 0.48 + sin(_time * 1.6) * 0.05, delta)
+
+
+func _thorn_ring() -> void:
+	Sfx.play("enemy_windup")
+	cue_cast(0.6)
+	Fx.ring(get_parent(), global_position + Vector2(0, -88), Color("ff6a4a"), 120.0, 0.6)
+	await wait(0.6)
+	for r in 2:
+		var n := 14
+		for i in n:
+			var a := TAU * float(i) / float(n) + float(r) * 0.22
+			var p := Projectile.new().setup(Vector2.from_angle(a) * (210.0 + r * 60.0), 12, Color("ff7a3a"), 8.0, 0.0, 2.4)
+			get_parent().add_child(p)
+			p.global_position = global_position + Vector2(0, -88)
+		Sfx.play("projectile")
+		await wait(0.65)
+	await wait(0.5)
+
+
+func _build_phase_forms() -> void:
+	## The Rootmother blooms: red aura, thorns, a flower crown and burning eyes.
+	add_phase_node(2, Draw.glow(_visual, 190.0, Color(1.0, 0.25, 0.1, 0.4), Vector2(0, -90)))
+	for sgn in [-1.0, 1.0]:
+		for i in 3:
+			var y := -112.0 + i * 22.0
+			add_phase_node(2, Draw.poly(_visual, [Vector2(sgn * 44, y), Vector2(sgn * (72 + i * 6), y - 22), Vector2(sgn * 46, y + 14)],
+				Color("d03a30"), Color("6a0a0a"), Color(0.1, 0, 0, 0.9), 1.6))
+	for i in 7:
+		var a := -PI * 0.5 + (float(i) - 3.0) * 0.42
+		var tip := Vector2(cos(a), sin(a)) * 48.0 + Vector2(0, -176)
+		var b1 := Vector2(cos(a - 0.24), sin(a - 0.24)) * 16.0 + Vector2(0, -170)
+		var b2 := Vector2(cos(a + 0.24), sin(a + 0.24)) * 16.0 + Vector2(0, -170)
+		add_phase_node(2, Draw.poly(_visual, [b1, tip, b2], Color("ffc0b0"), Color("d02a40"), Color(0.2, 0.0, 0.05, 0.9), 1.4))
+	add_phase_node(2, Draw.glow(_visual, 26.0, Color(1.0, 0.2, 0.15, 0.95), Vector2(14, -138)))
+	add_phase_node(2, Draw.glow(_visual, 80.0, Color(1.0, 0.3, 0.2, 0.7), Vector2(0, -88)))

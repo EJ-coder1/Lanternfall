@@ -9,6 +9,7 @@ const REVEAL_SECONDS := 8.0
 
 var direction: Vector2 = Vector2.RIGHT
 
+var reveal_seconds := REVEAL_SECONDS
 var _age: float = 0.0
 var _done: bool = false
 var _visual: Node2D
@@ -16,7 +17,8 @@ var _visual: Node2D
 
 func _ready() -> void:
 	collision_layer = 0
-	collision_mask = Layers.WORLD | Layers.ENEMY_BODY
+	collision_mask = Layers.WORLD | Layers.ENEMY_BODY | Layers.SUN_LENS
+	reveal_seconds *= GameState.charm_effect("reveal_time")
 	var cs := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = 9.0
@@ -34,7 +36,7 @@ func _physics_process(delta: float) -> void:
 	global_position += direction * SPEED * delta
 	for p in get_tree().get_nodes_in_group("lumen"):
 		if p.has_method("distance_to_point") and p.distance_to_point(global_position) < REVEAL_RADIUS:
-			p.reveal(REVEAL_SECONDS)
+			p.reveal(reveal_seconds)
 	if _age >= LIFETIME:
 		_burst()
 
@@ -44,7 +46,13 @@ func _on_body_entered(_body: Node) -> void:
 
 
 func _on_area_entered(area: Area2D) -> void:
-	if _done or not area.is_in_group("enemy_body"):
+	if _done:
+		return
+	if area is SunLens:
+		area.struck.emit(area.order)
+		_burst()
+		return
+	if not area.is_in_group("enemy_body"):
 		return
 	var enemy := area.get_parent()
 	if enemy.has_method("take_damage"):

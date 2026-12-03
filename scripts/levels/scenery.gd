@@ -16,6 +16,20 @@ static func sky(parent: Node, biome: Dictionary, moon_pos: Vector2 = Vector2(100
 	p.polygon = PackedVector2Array([Vector2(-400, -400), Vector2(2800, -400), Vector2(2800, 1400), Vector2(-400, 1400)])
 	p.vertex_colors = PackedColorArray([top, top, bottom, bottom])
 	layer.add_child(p)
+	var region := String(biome["tex"]).trim_prefix("ground_")
+	var path := backdrop_path(region, GameState.quality)
+	if ResourceLoader.exists(path):
+		var painting := TextureRect.new()
+		painting.name = "RegionalPainting"
+		painting.add_to_group("region_backdrop")
+		painting.set_meta("region", region)
+		painting.texture = load(path) as Texture2D
+		painting.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		painting.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		painting.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		painting.modulate = Color(0.84, 0.87, 0.9, 0.90)
+		layer.add_child(painting)
+		painting.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 91
 	if String(biome["particles"]) in ["stars", "motes"] or bool(biome["moon"]):
@@ -37,6 +51,25 @@ static func sky(parent: Node, biome: Dictionary, moon_pos: Vector2 = Vector2(100
 	return layer
 
 
+static func backdrop_path(region: String, quality: int) -> String:
+	var variant := "_low" if quality == 1 else ""
+	return "res://assets/backdrops/%s%s.webp" % [region, variant]
+
+
+static func apply_quality(tree: SceneTree, quality: int) -> void:
+	for painting: TextureRect in tree.get_nodes_in_group("region_backdrop"):
+		var path := backdrop_path(String(painting.get_meta("region")), quality)
+		if painting.texture.resource_path != path:
+			painting.texture = load(path) as Texture2D
+	for particles: CPUParticles2D in tree.get_nodes_in_group("ambient_particles"):
+		particles.amount = ambient_count(quality)
+	for light: Light2D in tree.get_nodes_in_group("dyn_light"):
+		light.enabled = quality == 0
+	for group in ["outline", "glow"]:
+		for item: CanvasItem in tree.get_nodes_in_group(group):
+			item.visible = quality == 0
+
+
 static func parallax(parent: Node, biome: Dictionary, autoscroll: bool = false) -> void:
 	var idx := 0
 	for L: Dictionary in biome["layers"]:
@@ -56,7 +89,8 @@ static func parallax(parent: Node, biome: Dictionary, autoscroll: bool = false) 
 		idx += 1
 
 
-static func mesh_from(polys: Array[PackedVector2Array], colors: PackedColorArray = PackedColorArray()) -> ArrayMesh:
+static func mesh_from(polys: Array[PackedVector2Array], colors: PackedColorArray = PackedColorArray(),
+		vertex_colors: Array[PackedColorArray] = []) -> ArrayMesh:
 	## Bakes many flat polygons into ONE mesh so they cost a single draw call.
 	var verts := PackedVector2Array()
 	var idx := PackedInt32Array()
@@ -68,8 +102,11 @@ static func mesh_from(polys: Array[PackedVector2Array], colors: PackedColorArray
 			continue
 		var base := verts.size()
 		verts.append_array(poly)
-		for j in poly.size():
-			cols.append(colors[i] if i < colors.size() else Color.WHITE)
+		if not vertex_colors.is_empty():
+			cols.append_array(vertex_colors[i])
+		else:
+			for j in poly.size():
+				cols.append(colors[i] if i < colors.size() else Color.WHITE)
 		for t in tri:
 			idx.append(base + t)
 	var mesh := ArrayMesh.new()
@@ -160,6 +197,17 @@ static func layer_polys(kind: String, base_y: float, seed_value: int) -> Array[P
 
 # ----------------------------------------------------------------- ground
 
+static func timber_shelf(body: Node2D, size: Vector2) -> void:
+	var w := size.x
+	var h := size.y
+	Draw.poly(body, [Vector2(6, h), Vector2(15, h), Vector2(w, 26), Vector2(w, 33)],
+		Color("997551"), Color("593e32"))
+	Draw.poly(body, [Vector2(0, 0), Vector2(w, 0), Vector2(w, h), Vector2(2, h)],
+		Color("ebc78c"), Color("81573e"))
+	Draw.poly(body, [Vector2(6, 0), Vector2(11, 0), Vector2(11, h), Vector2(6, h)],
+		Color("b6cfda"), Color("596c7c"), Color.TRANSPARENT)
+
+
 static func solid_visual(body: Node2D, r: Rect2, biome: Dictionary, rng: RandomNumberGenerator) -> void:
 	var w := r.size.x
 	var h := r.size.y
@@ -191,21 +239,18 @@ static func solid_visual(body: Node2D, r: Rect2, biome: Dictionary, rng: RandomN
 	lower.append(Vector2(-1, 14))
 	for v in lower:
 		edge.append(v)
-	var trim := Polygon2D.new()
-	trim.polygon = edge
 	var cols := PackedColorArray()
 	for v in edge:
 		cols.append(hi.lerp(top, clampf((v.y + 3.0) / 24.0, 0.0, 1.0)))
-	trim.vertex_colors = cols
+	var highlight := PackedVector2Array([Vector2(0, -3), Vector2(w, -3), Vector2(w, 0), Vector2(0, 0)])
+	var underside := PackedVector2Array([Vector2.ZERO, Vector2(w, 0), Vector2(w, 34), Vector2(0, 34)])
+	var bright := hi.lightened(0.25)
+	var shadow := Color(0, 0, 0, 0.35)
+	var clear := Color(0, 0, 0, 0)
+	var trim := MeshInstance2D.new()
+	trim.mesh = mesh_from([edge, highlight, underside], PackedColorArray(),
+			[cols, PackedColorArray([bright, bright, bright, bright]), PackedColorArray([shadow, shadow, clear, clear])])
 	body.add_child(trim)
-	var hl := Polygon2D.new()
-	hl.polygon = PackedVector2Array([Vector2(0, -3), Vector2(w, -3), Vector2(w, 0), Vector2(0, 0)])
-	hl.color = hi.lightened(0.25)
-	body.add_child(hl)
-	var under := Polygon2D.new()
-	under.polygon = PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, 34), Vector2(0, 34)])
-	under.vertex_colors = PackedColorArray([Color(0, 0, 0, 0.35), Color(0, 0, 0, 0.35), Color(0, 0, 0, 0), Color(0, 0, 0, 0)])
-	body.add_child(under)
 
 
 # ------------------------------------------------------------------ props
@@ -232,7 +277,7 @@ static func make_prop(biome_id: String, rng: RandomNumberGenerator, lit_allowed:
 				var x := (i - 1) * 14.0
 				Draw.poly(n, [Vector2(x - 8, 0), Vector2(x - 3, -h * 0.7), Vector2(x + 1, -h), Vector2(x + 7, -h * 0.6), Vector2(x + 9, 0)], cols[i], Color("3a4ad0"), Color(0.03, 0.05, 0.25, 0.9), 1.6)
 			Draw.glow(n, 54.0, Color(0.4, 0.7, 1.0, 0.35), Vector2(0, -24))
-			if lit_allowed and GameState.quality == 0:
+			if lit_allowed:
 				var l := Fx.make_light(Color(0.5, 0.8, 1.0), 260.0, 0.8)
 				l.position = Vector2(0, -26)
 				n.add_child(l)
@@ -243,7 +288,7 @@ static func make_prop(biome_id: String, rng: RandomNumberGenerator, lit_allowed:
 				var fl := Draw.poly(n, [Vector2(-6, -66), Vector2(0, -92), Vector2(6, -66)], Color("ffe090"), Color("ff6a20"), Color(0, 0, 0, 0), 0.0)
 				fl.set_meta("flicker", true)
 				Draw.glow(n, 60.0, Color(1.0, 0.55, 0.2, 0.45), Vector2(0, -74))
-				if lit_allowed and GameState.quality == 0:
+				if lit_allowed:
 					var tl := Fx.make_light(Color(1.0, 0.6, 0.3), 340.0, 0.95)
 					tl.position = Vector2(0, -76)
 					n.add_child(tl)
@@ -251,13 +296,28 @@ static func make_prop(biome_id: String, rng: RandomNumberGenerator, lit_allowed:
 				for i in 3:
 					var rx := (i - 1) * 16.0
 					Draw.poly(n, [Vector2(rx - 10, 0), Vector2(rx - 6, -16 - i * 4), Vector2(rx + 6, -14), Vector2(rx + 11, 0)], Color("6a5a58"), Color("2e2220"), Color(0, 0, 0, 0.9), 1.4)
+		"sky":
+			var h := rng.randf_range(21.0, 44.0)
+			Draw.poly(n, [Vector2(-11,0),Vector2(-8,-h),Vector2(5,-h-5),Vector2(12,0)], Color("c4c5af"), Color("676c74"))
+			Draw.poly(n, [Vector2(-10,-h+6),Vector2(6,-h+1),Vector2(7,-h+5),Vector2(-10,-h+10)], Color("b49361"))
+			if rng.randf() < 0.4:
+				Draw.poly(n, [Vector2(-3,-h-4),Vector2(-1,-h-25),Vector2(15,-h-20),Vector2(1,-h-16),Vector2(1,-h-4)], Color("8bbcaf"), Color("4e7c78"))
+		"frost":
+			if rng.randf() < 0.32:
+				# Cloth markers show above the drifts along Kael's supply trail.
+				Draw.poly(n, [Vector2(-3, 0), Vector2(2, 0), Vector2(7, -66), Vector2(3, -67)], Color("a07b5b"), Color("473d38"))
+				Draw.poly(n, [Vector2(4, -63), Vector2(-14, -61), Vector2(-28, -67), Vector2(-21, -56), Vector2(-28, -54), Vector2(-10, -51), Vector2(5, -56)], Color("cb9375"), Color("815f62"))
+			else:
+				var height := rng.randf_range(11.0, 33.0)
+				Draw.poly(n, [Vector2(-23, 0), Vector2(-12, -height), Vector2(7, -height - 2), Vector2(19, -height * 0.4), Vector2(24, 0)], Color("90a9b5"), Color("40596b"))
+				Draw.poly(n, [Vector2(-17, -height * 0.6), Vector2(-12, -height - 2), Vector2(7, -height - 4), Vector2(17, -height * 0.55), Vector2(2, -height * 0.68), Vector2(-6, -height * 0.52)], Color("ecf7ed"), Color("a7c2cc"))
 		"sanctum":
 			if rng.randf() < 0.5:
 				Draw.poly(n, [Vector2(-8, 0), Vector2(8, 0), Vector2(6, -34), Vector2(-6, -34)], Color("8a78b8"), Color("3a2c60"), Color(0.03, 0.01, 0.08, 0.9), 1.4)
 				Draw.poly(n, [Vector2(-14, -32), Vector2(14, -32), Vector2(10, -42), Vector2(-10, -42)], Color("a490d0"), Color("4a3a78"), Color(0.03, 0.01, 0.08, 0.9), 1.4)
 				Draw.glow(n, 50.0, Color(0.8, 0.55, 1.0, 0.45), Vector2(0, -52))
 				Draw.poly(n, [Vector2(-5, -42), Vector2(0, -64), Vector2(5, -42)], Color("f0e0ff"), Color("b070ff"), Color(0, 0, 0, 0), 0.0)
-				if lit_allowed and GameState.quality == 0:
+				if lit_allowed:
 					var bl := Fx.make_light(Color(0.75, 0.5, 1.0), 320.0, 0.9)
 					bl.position = Vector2(0, -52)
 					n.add_child(bl)
@@ -268,6 +328,10 @@ static func make_prop(biome_id: String, rng: RandomNumberGenerator, lit_allowed:
 	return n
 
 
+static func ambient_count(quality: int) -> int:
+	return 12 if quality == 1 else 36
+
+
 static func ambient_particles(biome: Dictionary, quality: int) -> CPUParticles2D:
 	var p := CPUParticles2D.new()
 	var kind := String(biome["particles"])
@@ -275,7 +339,8 @@ static func ambient_particles(biome: Dictionary, quality: int) -> CPUParticles2D
 	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	p.emission_rect_extents = Vector2(700, 300)
 	p.color = biome["p_color"]
-	p.amount = 18 if quality == 1 else 36
+	p.add_to_group("ambient_particles")
+	p.amount = ambient_count(quality)
 	p.lifetime = 5.0
 	p.gravity = Vector2(0, -5)
 	p.initial_velocity_min = 4.0
@@ -283,6 +348,12 @@ static func ambient_particles(biome: Dictionary, quality: int) -> CPUParticles2D
 	p.scale_amount_min = 1.5
 	p.scale_amount_max = 3.5
 	match kind:
+		"snow":
+			p.direction = Vector2(-0.65, 1.0)
+			p.spread = 15.0
+			p.gravity = Vector2(-5, 10)
+			p.initial_velocity_min = 30.0
+			p.initial_velocity_max = 48.0
 		"embers":
 			p.gravity = Vector2(8, -60)
 			p.initial_velocity_min = 10.0

@@ -42,10 +42,15 @@ var _w: Dictionary = {}
 var _coyote: float = 0.0
 var _jump_buffer: float = 0.0
 var _attack_t: float = -1.0
+var _finisher_target: Enemy
+var _impact_frames := 0
+var _contact_this_tick := false
 var _attack_dur: float = 0.3
 var _attack_cd: float = 0.0
 var _combo: int = 0
 var _combo_t: float = 0.0
+var spell_cooldowns: Dictionary = {}
+var ward_left := 0.0
 var _flare_cd: float = 0.0
 var _invuln: float = 0.0
 var _iframes: float = 0.0
@@ -63,17 +68,8 @@ var _cam_off: Vector2 = Vector2(0, -70)
 var _hitbox: Area2D
 var _hitbox_shape: CollisionShape2D
 var _hurtbox: Area2D
-var _visual: Node2D
-var _wpn_pivot: Node2D
-var _leg_f: Node2D
-var _shin_f: Node2D
-var _leg_b: Node2D
-var _shin_b: Node2D
-var _torso: Node2D
-var _head: Node2D
-var _cape: Node2D
-var _light: PointLight2D
-var _blade_tween: Tween
+var rig: WickbearerRig
+var _death_tween: Tween
 
 
 func _ready() -> void:
@@ -113,6 +109,8 @@ func _ready() -> void:
 	camera.zoom = Vector2(1.3, 1.3)
 	add_child(camera)
 
+	rig = WickbearerRig.new()
+	add_child(rig)
 	refresh_gear()
 	GameState.equipment_changed.connect(refresh_gear)
 
@@ -122,8 +120,8 @@ func add_shake(amount: float) -> void:
 
 
 func set_quality(q: int) -> void:
-	if _light:
-		_light.enabled = (q == 0)
+	if rig:
+		rig.lantern.enabled = (q == 0)
 
 
 # ------------------------------------------------------------------- gear
@@ -133,16 +131,16 @@ func refresh_gear() -> void:
 	var size: Vector2 = _w["size"]
 	(_hitbox_shape.shape as RectangleShape2D).size = size
 	_hitbox.position = Vector2(float(_w["off"]) * facing, -4.0)
-	if _visual:
-		_visual.queue_free()
-	_build_visual()
+	rig.dress(String(GameState.equipped["armor"]), GameState.armor_look(), _w)
 
 
 # ------------------------------------------------------------------ physics
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
+		rig.slump(delta)
 		return
+	_contact_this_tick = false
 	_time += delta
 	_tick_timers(delta)
 
@@ -184,6 +182,8 @@ func _physics_process(delta: float) -> void:
 		_start_attack()
 	if Input.is_action_just_pressed("magic") and _flare_cd <= 0.0 and _stun <= 0.0:
 		_cast_flare()
+	if Input.is_action_just_pressed("cast_spell"):
+		cast_spell()
 	if Input.is_action_just_pressed("interact"):
 		_try_interact()
 	_update_attack(delta)
@@ -234,6 +234,11 @@ func _run(dir: float, on_floor: bool, delta: float) -> void:
 func _tick_timers(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_flare_cd = maxf(0.0, _flare_cd - delta)
+	for id in spell_cooldowns:
+		spell_cooldowns[id] = maxf(0.0, spell_cooldowns[id] - delta)
+	if ward_left > 0.0:
+		ward_left = maxf(0.0, ward_left - delta)
+		queue_redraw()
 	_invuln = maxf(0.0, _invuln - delta)
 	_iframes = maxf(0.0, _iframes - delta)
 	_stun = maxf(0.0, _stun - delta)
@@ -267,26 +272,17 @@ func _start_attack() -> void:
 	_hit_this_swing.clear()
 	_hitbox.position.x = float(_w["off"]) * facing
 	Sfx.play("slash", 0.08)
-	if _blade_tween and _blade_tween.is_valid():
-		_blade_tween.kill()
-	var from_a := -100.0
-	var to_a := 70.0
-	if _combo == 1:
-		from_a = 80.0
-		to_a = -80.0
-	var wtype := String(_w["type"])
-	if wtype == "spear":
-		from_a = -12.0
-		to_a = 8.0
-		_wpn_pivot.position.x = 4.0
-	_wpn_pivot.rotation = deg_to_rad(from_a)
-	_blade_tween = create_tween()
-	_blade_tween.tween_property(_wpn_pivot, "rotation", deg_to_rad(to_a), _attack_dur * 0.55) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_blade_tween.tween_property(_wpn_pivot, "rotation", deg_to_rad(-25.0), _attack_dur * 0.45)
-	if wtype == "spear":
-		_blade_tween.parallel().tween_property(_wpn_pivot, "position:x", 24.0, _attack_dur * 0.3)
-		_blade_tween.tween_property(_wpn_pivot, "position:x", 4.0, _attack_dur * 0.4)
+	_finisher_target = null
+	var nearest := INF
+	for area in _hitbox.get_overlapping_areas():
+		var foe := area.get_parent() as Enemy
+		if foe and not foe.dead and foe.stagger_left > 0.0 and area.is_in_group("enemy_body"):
+			var distance := global_position.distance_squared_to(area.global_position)
+			if distance < nearest:
+				nearest = distance
+				_finisher_target = foe
+	_impact_frames = 0
+	rig.begin_swing()
 
 
 func _update_attack(delta: float) -> void:
@@ -301,17 +297,51 @@ func _update_attack(delta: float) -> void:
 			if area in _hit_this_swing or not area.is_in_group("enemy_body"):
 				continue
 			_hit_this_swing.append(area)
-			var enemy := area.get_parent()
-			if enemy.has_method("take_damage"):
-				enemy.take_damage(dmg, global_position, kb, "sword")
-				GameState.set_mana(GameState.mana + float(_w["gain"]))
-				Sfx.play("hit", 0.06)
-				Fx.burst(get_parent(), area.global_position, Color("fff1c0"), 7, 190.0, 0.28, 3.0, 100.0)
-				Fx.shake(get_tree(), 4.0 if _combo == 2 else 2.0)
+			var enemy := area.get_parent() as Enemy
+			if enemy == null or enemy.dead:
+				continue
+			var finish := is_instance_valid(_finisher_target) and enemy == _finisher_target and enemy.stagger_left > 0
+			var before := enemy.hp
+			enemy.take_damage(enemy.hp if finish else dmg, global_position, kb, "finisher" if finish else "sword")
+			if enemy.hp >= before:
+				continue
+			GameState.set_mana(GameState.mana + float(_w["gain"]))
+			Sfx.play("hit", 0.06)
+			var impact := (enemy._body_area.get_child(0) as CollisionShape2D).global_position
+			Fx.burst(get_parent(), impact, Color("ffdb80") if finish else Color("fff1c0"), 5 if GameState.quality == 1 else 9)
+			if finish:
+				Fx.ring(get_parent(), impact, Color("ffdc83"), 45.0, 0.24)
+			_contact_this_tick = true
+			_impact_frames = 3 if finish else 1
+			Fx.shake(get_tree(), 6.0 if finish else (4.0 if _combo == 2 else 2.0))
 	if _attack_t >= _attack_dur:
 		_attack_t = -1.0
 		_attack_cd = ATTACK_COOLDOWN
 		_combo_t = COMBO_WINDOW
+
+
+func cast_spell() -> bool:
+	var id := GameState.selected_spell
+	var data: Dictionary = SpellBook.DATA[id]
+	if is_dead or _stun > 0.0 or get_tree().paused or spell_cooldowns.get(id, 0.0) > 0.0:
+		return false
+	if GameState.mana < float(data.light):
+		Sfx.play("deny")
+		return false
+	GameState.set_mana(GameState.mana - float(data.light))
+	spell_cooldowns[id] = float(data.cooldown)
+	ElementalCast.release(self, id, GameState.spell_rank(id))
+	Sfx.play("flare")
+	return true
+
+
+func _draw() -> void:
+	if ward_left > 0.0:
+		var tint: Color = SpellBook.DATA.arcane.color
+		draw_arc(Vector2.ZERO, 34.0, 0, TAU, 8, tint, 2.5, true)
+		for i in 4:
+			var angle := _time + PI * i / 2.0
+			draw_arc(Vector2.ZERO, 38.0, angle, angle + 0.65, 8, tint, 3, true)
 
 
 func _cast_flare() -> void:
@@ -342,6 +372,13 @@ func _check_contact_damage() -> void:
 
 func take_damage(amount: int, from_pos: Vector2) -> void:
 	if is_dead or _invuln > 0.0 or _iframes > 0.0:
+		return
+	if ward_left > 0.0:
+		ward_left = 0.0
+		_invuln = INVULN_TIME
+		queue_redraw()
+		Fx.ring(get_parent(), global_position, SpellBook.DATA.arcane.color, 54.0)
+		Sfx.play("shield_block")
 		return
 	var final := maxi(1, int(round(float(amount) * (1.0 - GameState.defense()))))
 	GameState.set_health(GameState.health - final)
@@ -378,16 +415,23 @@ func _die() -> void:
 	if is_dead:
 		return
 	is_dead = true
+	ward_left = 0.0
+	queue_redraw()
 	velocity = Vector2.ZERO
 	Sfx.play("die")
 	died.emit()
-	var tw := create_tween()
-	tw.tween_property(_visual, "modulate:a", 0.0, 0.7)
-	tw.tween_interval(0.5)
-	tw.tween_callback(respawn.bind(true))
+	_death_tween = create_tween()
+	_death_tween.tween_property(rig, "modulate:a", 0.0, 0.7)
+	_death_tween.tween_interval(0.5)
+	_death_tween.tween_callback(respawn.bind(true))
 
 
 func respawn(refill: bool = true) -> void:
+	ward_left = 0.0
+	spell_cooldowns.clear()
+	queue_redraw()
+	if _death_tween and _death_tween.is_valid():
+		_death_tween.kill()
 	if refill:
 		GameState.set_health(GameState.max_health)
 		GameState.set_mana(GameState.max_mana)
@@ -398,7 +442,9 @@ func respawn(refill: bool = true) -> void:
 	_stun = 0.0
 	_dash_t = 0.0
 	_invuln = 1.5
-	_visual.modulate = Color.WHITE
+	_sx = 1.0
+	_sy = 1.0
+	rig.reset_pose(facing)
 	if camera:
 		camera.reset_smoothing()
 	respawned.emit()
@@ -432,149 +478,22 @@ func _try_interact() -> void:
 		t.interact(self)
 
 
-# ------------------------------------------------------------------- visuals
-
-func _build_visual() -> void:
-	var look := GameState.armor_look()
-	var body: Color = look["body"]
-	var dark: Color = look["dark"]
-	var trim: Color = look["trim"]
-	_visual = Node2D.new()
-	add_child(_visual)
-	_cape = Node2D.new()
-	_cape.position = Vector2(-5, -14)
-	_visual.add_child(_cape)
-	Draw.poly(_cape, [Vector2(0, -2), Vector2(-4, 2), Vector2(-26, 30), Vector2(-14, 38), Vector2(2, 30)], look["cape"], dark)
-	_leg_b = _make_leg(Vector2(-4, 6), dark.darkened(0.25), true)
-	_leg_f = _make_leg(Vector2(5, 6), dark, false)
-	_torso = Node2D.new()
-	_visual.add_child(_torso)
-	Draw.poly(_torso, [Vector2(-9, -16), Vector2(9, -16), Vector2(10, -2), Vector2(8, 9), Vector2(-8, 9), Vector2(-10, -2)], body.lightened(0.15), dark)
-	Draw.poly(_torso, [Vector2(-9, 3), Vector2(9, 3), Vector2(9, 7), Vector2(-9, 7)], trim.darkened(0.2), trim.darkened(0.45), Color(0, 0, 0, 0.9), 1.2)
-	Draw.poly(_torso, [Vector2(-2, 2), Vector2(2, 2), Vector2(2, 8), Vector2(-2, 8)], trim, trim.darkened(0.2), Color(0, 0, 0, 0.9), 1.0)
-	# hip lantern: the player's light source
-	Draw.poly(_torso, [Vector2(-9, 8), Vector2(-4, 8), Vector2(-5, 14), Vector2(-8, 14)], Color("ffe9a8"), Color("f2b84b"), Color(0.2, 0.12, 0.02, 0.9), 1.2)
-	Draw.glow(_torso, 22.0, Color(1.0, 0.8, 0.4, 0.5), Vector2(-6.5, 11))
-	_light = Fx.make_light(Color(1.0, 0.86, 0.58), 420.0, 0.95)
-	_light.position = Vector2(-6.5, 11)
-	_light.enabled = (GameState.quality == 0)
-	_torso.add_child(_light)
-	if look["pauldron"]:
-		Draw.poly(_torso, [Vector2(-1, -19), Vector2(9, -19), Vector2(12, -10), Vector2(2, -8)], body.lightened(0.3), dark.darkened(0.1))
-	_head = Node2D.new()
-	_visual.add_child(_head)
-	Draw.poly(_head, [Vector2(-7, -33), Vector2(7, -33), Vector2(8, -22), Vector2(0, -17), Vector2(-8, -22)], Color("f2d2ae"), Color("d0a47e"))
-	Draw.poly(_head, [Vector2(-11, -31), Vector2(-3, -39), Vector2(9, -34), Vector2(10, -27), Vector2(-3, -29), Vector2(-15, -18)], body.darkened(0.2), dark.darkened(0.2))
-	Draw.poly(_head, [Vector2(3, -27), Vector2(6.5, -27), Vector2(6.5, -24.5), Vector2(3, -24.5)], Color("0b1a20"), Color("0b1a20"), Color(0, 0, 0, 0), 0.0)
-	Draw.glow(_head, 7.0, Color(1.0, 0.9, 0.6, 0.35), Vector2(5, -26))
-	if look["helm"]:
-		Draw.poly(_head, [Vector2(-4, -37), Vector2(-9, -50), Vector2(0, -41)], trim, trim.darkened(0.4))
-		Draw.poly(_head, [Vector2(4, -37), Vector2(9, -50), Vector2(1, -41)], trim, trim.darkened(0.4))
-	# weapon arm and weapon
-	_wpn_pivot = Node2D.new()
-	_wpn_pivot.position = Vector2(5, -10)
-	_visual.add_child(_wpn_pivot)
-	Draw.poly(_wpn_pivot, [Vector2(0, -3.5), Vector2(14, -2.5), Vector2(14, 2.5), Vector2(0, 3.5)], body.darkened(0.1), dark)
-	_build_weapon(_wpn_pivot, _w)
-	_wpn_pivot.rotation = deg_to_rad(-25.0)
-
-
-func _make_leg(hip: Vector2, color: Color, back: bool) -> Node2D:
-	var thigh := Node2D.new()
-	thigh.position = hip
-	_visual.add_child(thigh)
-	Draw.poly(thigh, [Vector2(-4, -1), Vector2(4, -1), Vector2(3.5, 10), Vector2(-3.5, 10)], color.lightened(0.1), color)
-	var shin := Node2D.new()
-	shin.position = Vector2(0, 10)
-	thigh.add_child(shin)
-	Draw.poly(shin, [Vector2(-3.4, 0), Vector2(3.4, 0), Vector2(3, 9), Vector2(-3, 9)], color, color.darkened(0.2))
-	Draw.poly(shin, [Vector2(-3.5, 8), Vector2(7, 8), Vector2(7, 13), Vector2(-3.5, 13)], Color("2a1d14"), Color("140e0a"))
-	if back:
-		_shin_b = shin
-	else:
-		_shin_f = shin
-	return thigh
-
-
-func _build_weapon(parent: Node2D, w: Dictionary) -> void:
-	var holder := Node2D.new()
-	holder.position = Vector2(14, 0)
-	parent.add_child(holder)
-	var c1: Color = w["c1"]
-	var c2: Color = w["c2"]
-	var ln: float = w["len"]
-	var wd: float = w["wid"]
-	var glow_c: Color = w["glow"]
-	match String(w["type"]):
-		"sword", "greatsword":
-			Draw.glow(holder, ln * 0.7, Color(glow_c.r, glow_c.g, glow_c.b, 0.35), Vector2(ln * 0.5, 0))
-			Draw.poly(holder, [Vector2(2, -wd * 0.5), Vector2(ln, -wd * 0.4), Vector2(ln + 9, 0), Vector2(ln, wd * 0.4), Vector2(2, wd * 0.5)], c1, c2)
-			Draw.poly(holder, [Vector2(4, -0.8), Vector2(ln - 2, -0.6), Vector2(ln - 2, 0.6), Vector2(4, 0.8)], Color(1, 1, 1, 0.8), Color(1, 1, 1, 0.5), Color(0, 0, 0, 0), 0.0)
-			Draw.poly(holder, [Vector2(-1, -wd - 4), Vector2(3, -wd - 4), Vector2(3, wd + 4), Vector2(-1, wd + 4)], Color("f2b84b"), Color("a8802f"))
-			Draw.poly(holder, [Vector2(-9, -2.5), Vector2(-1, -2.5), Vector2(-1, 2.5), Vector2(-9, 2.5)], Color("7a5230"), Color("3e2814"))
-			Draw.glow(holder, 9.0, Color(1.0, 0.8, 0.4, 0.7), Vector2(-12, 0))
-			Draw.poly(holder, Draw.ellipse_pts(3.5, 3.5, 10, Vector2(-12, 0)), Color("fff1c0"), Color("f2b84b"))
-		"dagger":
-			Draw.glow(holder, ln, Color(glow_c.r, glow_c.g, glow_c.b, 0.4), Vector2(ln * 0.5, 0))
-			Draw.poly(holder, [Vector2(1, -wd * 0.5), Vector2(ln, -wd * 0.35), Vector2(ln + 7, 0), Vector2(ln, wd * 0.35), Vector2(1, wd * 0.5)], c1, c2)
-			Draw.poly(holder, [Vector2(-1, -7), Vector2(2, -7), Vector2(2, 7), Vector2(-1, 7)], c2.lightened(0.2), c2.darkened(0.2))
-			Draw.poly(holder, [Vector2(-7, -2), Vector2(-1, -2), Vector2(-1, 2), Vector2(-7, 2)], Color("4a3060"), Color("241430"))
-		"spear":
-			Draw.poly(holder, [Vector2(-18, -1.8), Vector2(ln - 14, -1.8), Vector2(ln - 14, 1.8), Vector2(-18, 1.8)], Color("9a6a3a"), Color("5a3a1c"))
-			Draw.glow(holder, 28.0, Color(glow_c.r, glow_c.g, glow_c.b, 0.45), Vector2(ln - 4, 0))
-			Draw.poly(holder, [Vector2(ln - 18, -2), Vector2(ln - 4, -9), Vector2(ln + 14, 0), Vector2(ln - 4, 9), Vector2(ln - 18, 2)], c1, c2)
-			Draw.poly(holder, [Vector2(ln - 20, -4), Vector2(ln - 17, -4), Vector2(ln - 17, 4), Vector2(ln - 20, 4)], Color("f2b84b"), Color("a8802f"))
-		"maul":
-			Draw.poly(holder, [Vector2(-10, -2.5), Vector2(ln - 6, -2.5), Vector2(ln - 6, 2.5), Vector2(-10, 2.5)], Color("7a5230"), Color("3e2814"))
-			Draw.glow(holder, 36.0, Color(glow_c.r, glow_c.g, glow_c.b, 0.5), Vector2(ln + 4, 0))
-			Draw.poly(holder, [Vector2(ln - 8, -wd - 12), Vector2(ln + 22, -wd - 10), Vector2(ln + 22, wd + 10), Vector2(ln - 8, wd + 12)], Color("7a8490"), Color("3a424c"))
-			Draw.poly(holder, [Vector2(ln - 4, -4), Vector2(ln + 18, -4), Vector2(ln + 18, 4), Vector2(ln - 4, 4)], c1, c2, Color(0, 0, 0, 0), 0.0)
-
-
 # ------------------------------------------------------------------ animation
 
 func _animate(delta: float) -> void:
-	var on_floor := is_on_floor()
-	var sr := clampf(absf(velocity.x) / RUN_SPEED, 0.0, 1.0)
-	if _dash_t > 0.0:
-		_leg_f.rotation = 1.0
-		_leg_b.rotation = -1.0
-		_shin_f.rotation = 0.2
-		_shin_b.rotation = 0.2
-	elif on_floor and sr > 0.1:
-		var ph := _time * 13.0
-		_leg_f.rotation = sin(ph) * 0.95 * sr
-		_leg_b.rotation = -sin(ph) * 0.95 * sr
-		_shin_f.rotation = maxf(0.0, -sin(ph + 0.9)) * 1.0 * sr
-		_shin_b.rotation = maxf(0.0, sin(ph + 0.9)) * 1.0 * sr
-		_torso.position.y = -absf(sin(ph)) * 1.8
-		_head.position.y = _torso.position.y
-	elif not on_floor:
-		_leg_f.rotation = 0.7
-		_leg_b.rotation = -0.4
-		_shin_f.rotation = 0.6
-		_shin_b.rotation = 0.9
-		_torso.position.y = 0.0
-		_head.position.y = 0.0
-	else:
-		for n: Node2D in [_leg_f, _leg_b, _shin_f, _shin_b]:
-			n.rotation = lerpf(n.rotation, 0.0, 12.0 * delta)
-		_torso.position.y = sin(_time * 3.0) * 0.8
-		_head.position.y = _torso.position.y
-	_cape.rotation = clampf(-velocity.y * 0.0009, -0.45, 0.45) + sin(_time * 7.0) * 0.07 * (0.3 + sr) - sr * 0.25
-	if _attack_t < 0.0:
-		_wpn_pivot.rotation = deg_to_rad(-25.0) + sin(_time * 3.0) * 0.04
-	_sx = lerpf(_sx, 1.0, 12.0 * delta)
-	_sy = lerpf(_sy, 1.0, 12.0 * delta)
-	_visual.scale = Vector2(facing * _sx, _sy)
 	if is_dead:
 		return
+	_sx = lerpf(_sx, 1.0, 12.0 * delta)
+	_sy = lerpf(_sy, 1.0, 12.0 * delta)
+	rig.pose(self, delta)
+	if not _contact_this_tick and _impact_frames > 0:
+		_impact_frames -= 1
 	if _dash_t > 0.0:
-		_visual.modulate = Color(0.7, 0.9, 1.0, 0.55)
+		rig.modulate = Color(0.7, 0.9, 1.0, 0.55)
 	elif _invuln > 0.0:
-		_visual.modulate = Color(1, 0.55, 0.55, 0.5 + 0.5 * absf(sin(_time * 30.0)))
+		rig.modulate = Color(1, 0.55, 0.55, 0.5 + 0.5 * absf(sin(_time * 30.0)))
 	else:
-		_visual.modulate = Color.WHITE
+		rig.modulate = Color.WHITE
 	_cam_off.x = lerpf(_cam_off.x, facing * 70.0, 3.0 * delta)
 	_shake = lerpf(_shake, 0.0, minf(1.0, 9.0 * delta))
 	if camera:

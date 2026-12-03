@@ -78,6 +78,10 @@ func _build_visual() -> void:
 			Draw.poly(self, [Vector2(-16, -44), Vector2(16, -44), Vector2(14, -8), Vector2(-14, -8)], Color("7a4a30"), Color("3a2418"), Color(0.03, 0.03, 0.05, 0.9), 1.6)
 			Draw.poly(self, [Vector2(14, -50), Vector2(34, -48), Vector2(34, -36), Vector2(14, -38)], Color("8a8a96"), Color("3a3a46"), Color(0.03, 0.03, 0.05, 0.95), 1.6)
 			Draw.glow(self, 28.0, Color(1.0, 0.5, 0.2, 0.6), Vector2(30, -42))
+		"kael":
+			Draw.poly(self, [Vector2(-18,-52), Vector2(-10,-58), Vector2(12,-56), Vector2(18,-43), Vector2(5,-47), Vector2(-7,-41)], Color("dce5dc"), Color("8395a1"))
+			Draw.poly(self, [Vector2(17,-71),Vector2(22,-68),Vector2(23,-8),Vector2(17,0)], Color("9b7650"), Color("4f443d"))
+			Draw.poly(self, [Vector2(16,-69),Vector2(22,-83),Vector2(28,-68)], Color("dae5df"), Color("788d9d"))
 		"veyra":
 			Draw.poly(self, [Vector2(-22, 0), Vector2(22, 0), Vector2(30, -10), Vector2(-30, -10)], col.darkened(0.3), dark, Color(0, 0, 0, 0), 0.0)
 			Draw.glow(self, 40.0, Color(0.8, 0.6, 1.0, 0.6), Vector2(26, -80))

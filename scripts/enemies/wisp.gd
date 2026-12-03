@@ -69,17 +69,15 @@ func _build_visual() -> void:
 	_core = Draw.poly(_visual, Draw.ellipse_pts(13, 13, 16), Color("ffe4a0"), Color("f08030"), Color(0.35, 0.08, 0.02, 0.95), 1.8)
 	Draw.poly(_visual, Draw.ellipse_pts(6, 6, 12, Vector2(2, -2)), Color("fffbe8"), Color("ffe8a0"), Color(0, 0, 0, 0), 0.0)
 	Draw.poly(_visual, [Vector2(3, -4), Vector2(8, -4), Vector2(8, 0), Vector2(3, 0)], Color("401008"), Color("401008"), Color(0, 0, 0, 0), 0.0)
-	if GameState.quality == 0:
-		_visual.add_child(Fx.make_light(Color(1.0, 0.6, 0.3), 190.0, 0.9))
+	_visual.add_child(Fx.make_light(Color(1.0, 0.6, 0.3), 190.0, 0.9))
 
 
-func _animate(_delta: float) -> void:
-	_visual.scale.x = float(dir)
-	_tail.scale = Vector2(1.0 + sin(_time * 14.0) * 0.12, 1.0 + cos(_time * 11.0) * 0.12)
-	var k := 1.0
-	if state == State.AIM:
-		k = 1.0 + 0.5 * (state_t / AIM_TIME)
-		_core.modulate = Color(2.0, 2.0, 2.0) if int(_time * 24.0) % 2 == 0 else Color(1.6, 0.8, 0.6)
-	else:
-		_core.modulate = Color.WHITE
-	_visual.scale = Vector2(float(dir) * k, k)
+func _animate(delta: float) -> void:
+	var charge := smoothstep(0.0, AIM_TIME, state_t) if state == State.AIM else 0.0
+	var shot := clampf(1.0 - (FIRE_COOLDOWN - fire_cd) / 0.18, 0.0, 1.0)
+	var response := 1.0 - exp(-18.0 * delta)
+	var width := lerpf(absf(_visual.scale.x), 1.0 - charge * 0.18 + shot * 0.22, response)
+	_visual.scale = Vector2(dir * width, lerpf(_visual.scale.y, 1.0 + charge * 0.37 - shot * 0.15, response))
+	_tail.scale.x = 1.0 + sin(_time * 9.0) * 0.08 + shot * 0.4
+	turn_joint(_tail, sin(_time * 6.0) * 0.12 - charge * 0.4, delta)
+	_core.modulate = Color.WHITE.lerp(Color(1.8, 1.35, 1.0), charge)

@@ -18,6 +18,9 @@ var shard_value: int = 4
 var flying: bool = false
 var dead: bool = false
 var dir: int = -1
+const STAGGER_TIME := 1.15
+var frozen_left := 0.0
+var stagger_left := 0.0
 var hurt_t: float = 0.0
 var state_t: float = 0.0
 var spawn: Vector2 = Vector2.ZERO
@@ -80,6 +83,10 @@ func _ready() -> void:
 func _draw_bar() -> void:
 	var w := 44.0
 	var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+	if stagger_left > 0.0:
+		var gold := Color("ffda81")
+		_bar.draw_colored_polygon(PackedVector2Array([Vector2(0, -20), Vector2(6, -13), Vector2(0, -6), Vector2(-6, -13)]), gold)
+		_bar.draw_rect(Rect2(-w * 0.5, 8, w * stagger_left / STAGGER_TIME, 3), gold)
 	_bar.draw_rect(Rect2(-w * 0.5 - 1, -1, w + 2, 8), Color(0, 0, 0, 0.75))
 	_bar.draw_rect(Rect2(-w * 0.5, 0, w * ratio, 6), Color("e8504a").lerp(Color("ff9a70"), 0.3))
 
@@ -87,7 +94,7 @@ func _draw_bar() -> void:
 # ------------------------------------------------------------------ hurt/die
 
 func is_dangerous() -> bool:
-	return not dead and hurt_t <= 0.0 and _contact_active()
+	return frozen_left <= 0.0 and not dead and hurt_t <= 0.0 and _contact_active()
 
 
 func _contact_active() -> bool:
@@ -104,6 +111,7 @@ func take_damage(amount: int, from_pos: Vector2, kb: float = 200.0, source: Stri
 	var dmg := _filter_damage(amount, from_pos, kb, source)
 	if dmg <= 0:
 		return
+	var above_threshold := hp * 3 > max_hp
 	hp -= dmg
 	_bar.visible = true
 	_bar.queue_redraw()
@@ -116,13 +124,23 @@ func take_damage(amount: int, from_pos: Vector2, kb: float = 200.0, source: Stri
 	if push == 0.0:
 		push = 1.0
 	_on_hurt(push, kb)
+	if source == "sword" and above_threshold and hp * 3 <= max_hp:
+		stagger_left = STAGGER_TIME
+		hurt_t = STAGGER_TIME
+		velocity *= 0.18
+		_bar.queue_redraw()
+
+
+func freeze(duration: float) -> void:
+	frozen_left = maxf(frozen_left, duration)
+	modulate = Color("8cdcf4")
 
 
 func _on_hurt(push: float, kb: float) -> void:
 	velocity = Vector2(push * kb * 0.9, -kb * 0.45)
 	if flying:
 		velocity.y = -kb * 0.1
-	hurt_t = 0.28
+	hurt_t = maxf(stagger_left, 0.28)
 
 
 func _on_recover_from_hurt() -> void:
@@ -160,6 +178,18 @@ func die() -> void:
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
+	if frozen_left > 0.0:
+		frozen_left = maxf(0.0, frozen_left - delta)
+		velocity.x = 0.0
+		if not flying:
+			apply_gravity(delta)
+			move_and_slide()
+		if frozen_left <= 0.0:
+			modulate = Color.WHITE
+		return
+	if stagger_left > 0.0:
+		stagger_left = maxf(0.0, stagger_left - delta)
+		_bar.queue_redraw()
 	_time += delta
 	state_t += delta
 	if hurt_t > 0.0:
@@ -175,6 +205,20 @@ func _physics_process(delta: float) -> void:
 		_think(delta)
 	move_and_slide()
 	_animate(delta)
+
+
+# Local joints follow physics ticks. A hitch or state change cannot snap the weapon.
+func turn_joint(joint: Node2D, angle: float, delta: float) -> void:
+	joint.rotation = move_toward(joint.rotation, angle, 18.0 * delta)
+
+
+func strike_pose(elapsed: float, warning: float, rest: float, raised: float, contact: float, follow: float) -> float:
+	var release := warning * 0.72
+	if elapsed < release:
+		return lerpf(rest, raised, smoothstep(0.0, release, elapsed))
+	if elapsed < warning:
+		return lerpf(raised, contact, smoothstep(release, warning, elapsed))
+	return lerpf(contact, follow, smoothstep(warning, warning + 0.13, elapsed))
 
 
 func _think(_delta: float) -> void:

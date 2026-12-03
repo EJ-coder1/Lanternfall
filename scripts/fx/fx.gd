@@ -27,6 +27,7 @@ static func make_light(color: Color, radius: float, energy: float = 1.0) -> Poin
 	l.color = color
 	l.energy = energy
 	l.texture_scale = radius / 128.0
+	l.enabled = GameState.quality == 0
 	l.add_to_group("dyn_light")
 	return l
 
@@ -38,7 +39,7 @@ static func burst(parent: Node, pos: Vector2, color: Color, count: int = 10, spe
 	var p := CPUParticles2D.new()
 	p.one_shot = true
 	p.emitting = false
-	p.amount = count
+	p.amount = mini(count, 6) if GameState.quality == 1 else count
 	p.lifetime = life
 	p.explosiveness = 0.95
 	p.spread = 180.0
@@ -59,15 +60,19 @@ static func burst(parent: Node, pos: Vector2, color: Color, count: int = 10, spe
 static func ring(parent: Node, pos: Vector2, color: Color, radius: float = 60.0, dur: float = 0.3) -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
-	var node := Node2D.new()
-	node.z_index = 20
-	var poly := Draw.poly(node, Draw.ellipse_pts(10, 10, 24), Color(color.r, color.g, color.b, 0.0), Color(color.r, color.g, color.b, 0.0), color, 4.0)
-	parent.add_child(node)
-	node.global_position = pos
-	var tw := node.create_tween().set_parallel(true)
-	tw.tween_property(node, "scale", Vector2.ONE * (radius / 10.0), dur).set_ease(Tween.EASE_OUT)
-	tw.tween_property(poly, "modulate:a", 0.0, dur)
-	tw.chain().tween_callback(node.queue_free)
+	# Impact and reveal cues are gameplay feedback in both quality modes.
+	var line := Line2D.new()
+	line.points = PackedVector2Array(Draw.ellipse_pts(10, 10, 16 if GameState.quality == 1 else 24))
+	line.closed = true
+	line.width = 4.0
+	line.default_color = color
+	line.z_index = 20
+	parent.add_child(line)
+	line.global_position = pos
+	var tw := line.create_tween().set_parallel(true)
+	tw.tween_property(line, "scale", Vector2.ONE * (radius / 10.0), dur).set_ease(Tween.EASE_OUT)
+	tw.tween_property(line, "modulate:a", 0.0, dur)
+	tw.chain().tween_callback(line.queue_free)
 
 
 static func damage_number(parent: Node, pos: Vector2, amount: int, color: Color = Color.WHITE, big: bool = false) -> void:

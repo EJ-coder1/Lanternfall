@@ -14,7 +14,7 @@ var _was_paused: bool = false
 var _content: VBoxContainer
 var _tab_buttons: Dictionary = {}
 var _shard_label: Label
-var _scroll: ScrollContainer
+var _scroll: TouchScroll
 
 
 func _ready() -> void:
@@ -42,7 +42,7 @@ func _ready() -> void:
 	head.add_theme_constant_override("separation", 14)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
-	for t in [["gear", "Gear"], ["quests", "Quests"], ["shop", "Shop"]]:
+	for t in [["gear", "Gear"], ["quests", "Quests"], ["spells", "Spells"], ["shop", "Shop"]]:
 		var b := UiKit.button(t[1], Vector2(170, 56))
 		b.toggle_mode = true
 		b.pressed.connect(_on_tab.bind(t[0]))
@@ -59,9 +59,8 @@ func _ready() -> void:
 	close.pressed.connect(close_overlay)
 	head.add_child(close)
 	col.add_child(head)
-	_scroll = ScrollContainer.new()
+	_scroll = TouchScroll.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.custom_minimum_size = Vector2(1060, 470)
 	col.add_child(_scroll)
 	_content = VBoxContainer.new()
@@ -127,11 +126,73 @@ func _rebuild() -> void:
 			_build_gear()
 		"quests":
 			_build_quests()
+		"spells":
+			_build_spells()
 		"shop":
 			_build_shop()
 
 
 # --------------------------------------------------------------------- gear
+
+func _build_spells() -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	_content.add_child(grid)
+	for id in SpellBook.IDS:
+		var data: Dictionary = SpellBook.DATA[id]
+		var rank := GameState.spell_rank(id)
+		var tint: Color = data.color
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _flat(Color("112128"), tint if id == GameState.selected_spell else Color("415052")))
+		grid.add_child(card)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		card.add_child(col)
+		var head := HBoxContainer.new()
+		var sigil := SpellSigil.new()
+		sigil.element = id
+		head.add_child(sigil)
+		var heading := VBoxContainer.new()
+		head.add_child(heading)
+		heading.add_child(UiKit.label("%s   %s" % [data.name, ["I", "II", "III"][rank - 1]], 29, tint, true))
+		heading.add_child(UiKit.label("%d light   ·   %ss cooldown" % [data.light, str(data.cooldown)], 19, UiKit.TEXT_DIM))
+		col.add_child(head)
+		col.add_child(UiKit.label(SpellBook.effect(id, rank), 22, Color("eff5eb")))
+		var next_text := "Fully upgraded"
+		if rank < SpellBook.MAX_RANK:
+			next_text = "Next   " + SpellBook.effect(id, rank + 1)
+		col.add_child(UiKit.label(next_text, 18, UiKit.TEXT_DIM))
+		var row := HBoxContainer.new()
+		col.add_child(row)
+		var selected: bool = GameState.selected_spell == id
+		var equip := UiKit.button("Equipped" if selected else "Equip", Vector2(143, 52))
+		equip.disabled = selected
+		equip.pressed.connect(_equip_spell.bind(id))
+		row.add_child(equip)
+		var upgrade := UiKit.button("Max rank", Vector2(222, 52))
+		upgrade.disabled = true
+		if rank < SpellBook.MAX_RANK:
+			var price: int = SpellBook.UPGRADE_COST[rank]
+			upgrade.text = "Upgrade · %d shards" % price
+			upgrade.disabled = GameState.shards < price
+			upgrade.pressed.connect(_upgrade_spell.bind(id))
+		row.add_child(upgrade)
+	_content.add_child(UiKit.label("Cast with F, left bumper, or the spell’s touch button.", 19, Color("c7d7d1")))
+
+
+func _equip_spell(id: String) -> void:
+	if not _scroll.dragging and GameState.select_spell(id):
+		Sfx.play("ui_click")
+		_rebuild()
+
+
+func _upgrade_spell(id: String) -> void:
+	if not _scroll.dragging and GameState.upgrade_spell(id):
+		Sfx.play("shop_buy")
+
 
 func _build_gear() -> void:
 	var eq := HBoxContainer.new()
@@ -215,6 +276,8 @@ func _item_row(id: String, mode: String) -> Control:
 			btn.text = "Equipped" if equipped else "Equip"
 			btn.disabled = equipped
 			btn.pressed.connect(func() -> void:
+				if _scroll.dragging:
+					return
 				GameState.equip(id)
 				Sfx.play("ui_click")
 				_rebuild())
@@ -227,6 +290,8 @@ func _item_row(id: String, mode: String) -> Control:
 				btn.text = "Buy  %d" % price
 				btn.disabled = GameState.shards < price
 				btn.pressed.connect(func() -> void:
+					if _scroll.dragging:
+						return
 					if GameState.buy(id):
 						Sfx.play("shop_buy")
 						GameState.toast.emit("Bought %s" % it["name"])
@@ -241,6 +306,8 @@ func _item_row(id: String, mode: String) -> Control:
 				btn.text = "Upgrade  %d" % cost
 				btn.disabled = GameState.shards < cost
 				btn.pressed.connect(func() -> void:
+					if _scroll.dragging:
+						return
 					if GameState.upgrade_weapon(id):
 						Sfx.play("shop_buy")
 					_rebuild())

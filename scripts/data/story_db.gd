@@ -15,7 +15,7 @@ const ENDING_SLIDES: Array[String] = [
 	"But lanterns need keepers. Your road is only beginning.",
 ]
 
-const BOSS_NAMES := {"rootmother": "The Rootmother", "warden": "The Crystal Warden", "regent": "The Ash Regent", "king": "The Hollow King"}
+const BOSS_NAMES := {"rootmother": "The Rootmother", "warden": "The Crystal Warden", "regent": "The Ash Regent", "rime": "The Rime Matriarch", "king": "The Hollow King"}
 
 const NPCS := {
 	"orla": {"name": "Keeper Orla", "color": Color("ffd27a"), "role": "shop",
@@ -39,6 +39,11 @@ const NPCS := {
 			["Dorrin", "I can sharpen your weapons too. For a price."]],
 		"again": [["Dorrin", "Steel does not forge itself."]],
 		"quest2": "s_guards"},
+	"kael": {"name": "Hunter Kael", "color": Color("8faeae"), "role": "quest",
+		"quest": "s_wolves",
+		"first": [["Kael", "I used to hear the pass bell from my kitchen. Nothing now but wolves."],
+			["Kael", "Hear that howl? Wait for the charge, then jump. Four fewer fangs and I can take the sled through."]],
+		"again": [["Kael", "Follow the posts to the belfry. The Matriarch keeps watch beneath it."]]},
 	"veyra": {"name": "Sage Veyra", "color": Color("d0a8ff"), "role": "shop",
 		"stock": ["fortune_charm", "sunlance", "hollowbane"],
 		"first": [["Veyra", "You carry the light further than any before you."],
@@ -55,6 +60,8 @@ const DIALOGUES := {
 	"warden_end": [["", "The Crystal Warden shatters. The second Sun Sigil rises."]],
 	"regent_intro": [["Regent", "I kept this Keep for a king who never came back."], ["Regent", "Burn, or bow."]],
 	"regent_end": [["", "The Ash Regent falls. The third Sun Sigil rises."]],
+	"rime_intro": [["Rime Matriarch", "The bell woke my young once. Here it stays silent."]],
+	"rime_end": [["", "The ice slips off the bell rope. One clear note rolls down the open road to the Crown."]],
 	"king_intro": [["Hollow King", "A lantern. How quaint."], ["Hollow King", "I wore the Crown when the light died. Do you think you can take it?"]],
 	"king_end": [["Hollow King", "...the light... is warm..."]],
 }

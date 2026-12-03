@@ -92,8 +92,14 @@ def note(midi, dur, kind="square", vol=0.3, decay=4.0):
     return sweep(hz(midi), hz(midi), dur, kind, vol, decay)
 
 
+def frostfang_howl():
+    return mix(sweep(260, 480, 0.55, "sine", 0.32, 2.8, 0.12),
+               sweep(530, 950, 0.55, "tri", 0.12, 3.6, 0.15))
+
+
 def make_sfx():
     sfx = {
+        "frostfang_howl": frostfang_howl(),
         "jump": sweep(300, 640, 0.14, "tri", 0.45, 3.5),
         "land": mix(noise(0.09, 0.35, 8.0, 0.8), sweep(95, 60, 0.09, "sine", 0.5, 6.0)),
         "slash": mix(noise(0.16, 0.28, 5.0, 0.35), sweep(1100, 280, 0.16, "sine", 0.3, 4.0)),
@@ -191,7 +197,25 @@ def render_track(name, bpm, chords, pad_kind="tri", arp_kind="sine", arp_pattern
     write_wav(f"{OUT_MUSIC}/{name}.wav", [s * 0.7 / peak for s in buf])
 
 
+def frost_music():
+    render_track("frost", 66, [
+        (38, [50, 57, 64], [81, 76, 74]), (41, [53, 60, 67], [79, 77, 72]),
+        (34, [53, 57, 62], [77, 74, 69]), (36, [55, 62, 64], [76, 74, 67])],
+        pad_kind="sine", arp_kind="tri", arp_pattern=(0, 2, 1, 2, 2, 1, 0, 2),
+        arp_vol=0.065, bass_vol=0.13, arp_div=1)
+
+
+def sky_music():
+    render_track("sky", 78, [
+        (48, [55, 62, 64], [79, 76, 74]), (45, [52, 59, 64], [76, 71, 79]),
+        (41, [53, 57, 64], [77, 72, 81]), (43, [55, 60, 62], [74, 79, 72])],
+        pad_kind="sine", arp_kind="tri", arp_pattern=(2, 1, 0, 1, 2, 0, 1, 0),
+        arp_vol=0.06, pad_vol=0.07, bass_vol=0.12, arp_div=1)
+
+
 def make_music():
+    frost_music()
+    sky_music()
     render_track("wilds", 80, [
         (45, [57, 60, 64], [69, 72, 76]), (41, [53, 57, 60], [65, 69, 72]),
         (48, [52, 55, 60], [67, 72, 76]), (43, [50, 55, 59], [67, 71, 74])])

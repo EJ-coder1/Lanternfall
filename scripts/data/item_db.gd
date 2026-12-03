@@ -48,6 +48,8 @@ const ITEMS := {
 		"a": {"def": 0.40, "hp": 60, "body": Color("f0d070"), "dark": Color("a87a30"), "trim": Color("fffbe6"), "cape": Color("ffffff"), "pauldron": true, "helm": true}},
 	"lantern_charm": {"name": "Lantern Charm", "slot": "charm", "rarity": 1, "price": 180,
 		"desc": "Your light recovers 60% faster.", "c": {"light_regen": 1.6}},
+	"dayglass": {"name": "Dayglass Lens", "slot": "charm", "rarity": 4, "price": 0,
+		"desc": "Flare keeps hidden platforms solid for 14 seconds instead of 8.", "c": {"reveal_time": 1.75}},
 	"ember_charm": {"name": "Ember Charm", "slot": "charm", "rarity": 2, "price": 300,
 		"desc": "Flare hits 50% harder.", "c": {"flare_mult": 1.5}},
 	"vital_charm": {"name": "Vital Charm", "slot": "charm", "rarity": 2, "price": 220,

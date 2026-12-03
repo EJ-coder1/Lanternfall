@@ -28,6 +28,7 @@ var _boss_active: bool = false
 var _boss_name: String = ""
 var _boss_hp: int = 1
 var _boss_max: int = 1
+var _boss_phase: int = 1
 var _time: float = 0.0
 var _bar_frame: StyleBoxFlat
 
@@ -140,6 +141,9 @@ func _ready() -> void:
 	GameState.toast.connect(show_toast)
 	GameState.quests_changed.connect(_refresh_quest)
 	GameState.boss_changed.connect(_on_boss)
+	GameState.boss_phase.connect(func(p: int) -> void:
+		_boss_phase = p
+		_canvas.queue_redraw())
 	_refresh_quest()
 	_canvas.queue_redraw()
 
@@ -212,6 +216,12 @@ func _build_clear() -> void:
 
 func _refresh_quest() -> void:
 	var t := GameState.active_quest_text()
+	if GameState.current_level == "sky":
+		var count := SkyTemple.progress()
+		if count == SunLens.NAMES.size():
+			t = "Return to the summit exit"
+		else:
+			t = "%d / 3  •  Light %s" % [count, SunLens.NAMES[count]]
 	_quest_box.visible = t != ""
 	_quest_label.text = t
 
@@ -238,6 +248,8 @@ func _on_boss(boss_name: String, hp: int, max_hp: int, active: bool) -> void:
 	_boss_name = boss_name
 	_boss_hp = hp
 	_boss_max = maxi(1, max_hp)
+	if not active:
+		_boss_phase = 1
 	_canvas.queue_redraw()
 
 
@@ -266,5 +278,16 @@ func _draw_hud() -> void:
 		var w := 640.0
 		var vs := _canvas.get_viewport_rect().size
 		var x := (vs.x - w) * 0.5
-		_canvas.draw_string(font, Vector2(x, 34), _boss_name, HORIZONTAL_ALIGNMENT_CENTER, w, 30, Color("ffe9a8"))
-		_bar(Rect2(x, 44, w, 26), float(_boss_hp) / float(_boss_max), Color("c8302c"), Color("ff9a70"))
+		var c1 := Color("c8302c")
+		var c2 := Color("ff9a70")
+		var label := _boss_name
+		if _boss_phase == 2:
+			c1 = Color("e07a14")
+			c2 = Color("ffd070")
+			label += "  (enraged)"
+		elif _boss_phase >= 3:
+			c1 = Color("9a3cf0")
+			c2 = Color("f0d0ff")
+			label += "  (true form)"
+		_canvas.draw_string(font, Vector2(x, 34), label, HORIZONTAL_ALIGNMENT_CENTER, w, 30, Color("ffe9a8"))
+		_bar(Rect2(x, 44, w, 26), float(_boss_hp) / float(_boss_max), c1, c2)

@@ -104,7 +104,7 @@ func _build_visual() -> void:
 	get_parent().add_child.call_deferred(perch)
 
 
-func _animate(_delta: float) -> void:
+func _animate(delta: float) -> void:
 	_visual.scale.x = float(dir)
 	var flap := 0.0
 	match state:
@@ -116,5 +116,7 @@ func _animate(_delta: float) -> void:
 			flap = -0.2
 		State.RETREAT:
 			flap = sin(_time * 22.0) * 0.8
-	_wing_l.rotation = -flap
-	_wing_r.rotation = flap
+	turn_joint(_wing_l, -flap, delta)
+	turn_joint(_wing_r, flap, delta)
+	var pitch := clampf(velocity.y / DIVE_SPEED, -0.8, 0.8) * float(dir)
+	_visual.rotation = lerpf(_visual.rotation, pitch, 1.0 - exp(-12.0 * delta))

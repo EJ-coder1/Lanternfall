@@ -105,21 +105,17 @@ func _build_visual() -> void:
 	Draw.poly(_sword, [Vector2(0, -3), Vector2(12, -3), Vector2(12, 3), Vector2(0, 3)], Color("4a3a68"), Color("20142e"))
 	Draw.poly(_sword, [Vector2(10, -3), Vector2(58, -2), Vector2(66, 0), Vector2(58, 2), Vector2(10, 3)], Color("c0b0d8"), Color("6a5a88"), Color(0.04, 0.02, 0.08, 0.95), 1.6)
 	Draw.glow(_sword, 30.0, Color(0.7, 0.4, 1.0, 0.35), Vector2(36, 0))
-	if GameState.quality == 0:
-		_visual.add_child(Fx.make_light(Color(0.7, 0.45, 1.0), 200.0, 0.7))
+	_visual.add_child(Fx.make_light(Color(0.7, 0.45, 1.0), 200.0, 0.7))
 
 
-func _animate(_delta: float) -> void:
+func _animate(delta: float) -> void:
 	_visual.scale.x = float(dir)
-	_core.modulate = Color(1.3 + sin(_time * 4.0) * 0.3, 1.2, 1.5)
-	match state:
-		State.SWING1:
-			var k := clampf(state_t / SWING_WARN, 0.0, 1.0)
-			_sword.rotation = lerpf(-0.3, -2.3, k) if state_t < SWING_WARN else 0.9
-		State.SWING2:
-			var k2 := clampf(state_t / SWING2_WARN, 0.0, 1.0)
-			_sword.rotation = lerpf(1.0, -1.6, k2) if state_t < SWING2_WARN else -0.4
-		State.RECOVER:
-			_sword.rotation = lerpf(_sword.rotation, 0.5, 0.2)
-		_:
-			_sword.rotation = lerpf(_sword.rotation, -0.2 + sin(_time * 3.0) * 0.08, 0.2)
+	var angle := -0.24 + sin(_time * 3.0) * 0.08
+	if state == State.SWING1:
+		angle = strike_pose(state_t, SWING_WARN, -0.24, -1.62, 0.02, 0.72)
+	elif state == State.SWING2:
+		angle = strike_pose(state_t, SWING2_WARN, 0.72, 1.08, 0.04, -1.06)
+	elif state == State.RECOVER:
+		angle = lerpf(-1.06, -0.24, smoothstep(0, RECOVER_TIME, state_t))
+	turn_joint(_sword, angle, delta)
+	_core.modulate = Color.WHITE.lerp(Color(1.6, 1.2, 1.8), clampf(absf(angle), 0, 1))

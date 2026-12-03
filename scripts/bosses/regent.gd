@@ -33,7 +33,7 @@ func _attack_cycle() -> void:
 	face_player()
 	var pl := player()
 	var close := pl != null and absf(pl.global_position.x - global_position.x) < 190.0
-	var pick := rng.randi_range(0, 3)
+	var pick := rng.randi_range(0, 4 if phase >= 2 else 3)
 	if close and rng.randf() < 0.6:
 		pick = 3
 	match pick:
@@ -45,6 +45,8 @@ func _attack_cycle() -> void:
 			await _volley()
 		3:
 			await _combo()
+		4:
+			await _inferno()
 	if phase >= 2 and rng.randf() < 0.5:
 		await _pillars()
 
@@ -87,6 +89,8 @@ func _leap() -> void:
 
 
 func _volley() -> void:
+	cue_cast(0.28)
+	await wait(0.28)
 	for i in 3:
 		face_player()
 		_swing = 0.0
@@ -95,7 +99,7 @@ func _volley() -> void:
 		fire_arc(global_position + Vector2(dir * 40, -90), tgt, 0.9, 380.0, 14, Color("ff8a3a"), 11.0)
 		await wait(0.3 if phase == 1 else 0.22)
 	_swing = -1.0
-	await wait(0.4)
+	await wait(0.12)
 
 
 func _combo() -> void:
@@ -140,6 +144,7 @@ func _build_visual() -> void:
 	Draw.poly(_visual, [Vector2(-14, -118), Vector2(14, -118), Vector2(16, -94), Vector2(-16, -94)], Color("8a7a82"), Color("34262c"), Color(0.04, 0.02, 0.02, 0.95), 2.2)
 	Draw.poly(_visual, [Vector2(0, -108), Vector2(14, -108), Vector2(14, -102), Vector2(0, -102)], Color("fff0c0"), Color("ffb040"), Color(0, 0, 0, 0), 0.0)
 	Draw.glow(_visual, 14.0, Color(1.0, 0.7, 0.3, 0.8), Vector2(8, -105))
+	add_mask(2, Vector2(1, -106), Vector2(45, 43))
 	_flame = Node2D.new()
 	_flame.position = Vector2(0, -118)
 	_visual.add_child(_flame)
@@ -154,16 +159,51 @@ func _build_visual() -> void:
 	Draw.glow(_sword, 70.0, Color(1.0, 0.45, 0.15, 0.5), Vector2(60, 0))
 	Draw.poly(_sword, [Vector2(14, -7), Vector2(96, -6), Vector2(112, 0), Vector2(96, 6), Vector2(14, 7)], Color("ffd890"), Color("e0501c"), Color(0.2, 0.02, 0, 0.95), 2.2)
 	Draw.poly(_sword, [Vector2(12, -14), Vector2(20, -14), Vector2(20, 14), Vector2(12, 14)], Color("8a7a82"), Color("34262c"), Color(0.04, 0.02, 0.02, 0.95), 1.6)
-	if GameState.quality == 0:
-		_flame.add_child(Fx.make_light(Color(1.0, 0.55, 0.25), 360.0, 1.0))
+	_flame.add_child(Fx.make_light(Color(1.0, 0.55, 0.25), 360.0, 1.0))
 
 
 func _animate(delta: float) -> void:
-	_visual.scale.x = float(dir)
-	_flame.scale = Vector2(1.0 + sin(_time * 15.0) * 0.1, 1.0 + cos(_time * 12.0) * 0.18)
+	_visual.scale = Vector2(float(dir) * form_scale, form_scale)
+	var cast := casting_weight()
+	_flame.scale = Vector2(1.0 + sin(_time * 9.0) * 0.07, 1.0 + cast * 0.55 + cos(_time * 6.0) * 0.08)
+	var angle := -0.5 - cast * 0.70 + sin(_time * 2.0) * 0.06
 	if _swing >= 0.0:
 		_swing += delta
-		var k := clampf(_swing / _swing_len, 0.0, 1.0)
-		_sword.rotation = lerpf(-1.9, 1.2, k * k)
-	else:
-		_sword.rotation = lerpf(_sword.rotation, -0.5 + sin(_time * 2.0) * 0.06, 0.15)
+		angle = strike_pose(_swing, _swing_len, -0.5, -1.9, 0.05, 0.6)
+	turn_joint(_sword, angle, delta)
+
+
+func _inferno() -> void:
+	## Fire pillars race in from both walls toward the middle. Find the gaps.
+	Sfx.play("fire_whoosh")
+	for i in 4:
+		var dx := float(i) * 140.0
+		zone_at(Vector2(arena_x0 + 100.0 + dx, floor_y - 120.0), Vector2(84, 240), 0.7 + i * 0.2, 0.3, 22, Color("ff6a2a"))
+		zone_at(Vector2(arena_x1 - 100.0 - dx, floor_y - 120.0), Vector2(84, 240), 0.7 + i * 0.2, 0.3, 22, Color("ff6a2a"))
+	await wait(2.3)
+
+
+func _build_phase_forms() -> void:
+	## The armor splits and he ignites: huge aura, burning cape, glowing cracks, a tall flame crown and a blazing sword.
+	add_phase_node(2, Draw.glow(_visual, 210.0, Color(1.0, 0.35, 0.1, 0.5), Vector2(0, -60)))
+	for i in 5:
+		var fx := -26.0 - i * 9.0
+		var tongue := Draw.poly(_visual, [Vector2(fx, -20), Vector2(fx - 10, -84 - i * 12), Vector2(fx + 18, -34)], Color("ffd080"), Color("e0501c"), Color(0, 0, 0, 0), 0.0)
+		tongue.z_index = -1
+		add_phase_node(2, tongue)
+	var cracks := Line2D.new()
+	cracks.points = PackedVector2Array([Vector2(-18, -90), Vector2(-6, -76), Vector2(-14, -60), Vector2(2, -48), Vector2(-8, -40)])
+	cracks.width = 4.0
+	cracks.default_color = Color("ffe08a")
+	_visual.add_child(cracks)
+	add_phase_node(2, cracks)
+	var plume := Node2D.new()
+	plume.position = Vector2(0, -118)
+	_visual.add_child(plume)
+	for i in 5:
+		var px := (float(i) - 2.0) * 9.0
+		Draw.poly(plume, [Vector2(px - 6, 0), Vector2(px, -46 - (2 - absi(i - 2)) * 14), Vector2(px + 6, 0)], Color("fff0b0"), Color("ff5a1a"), Color(0, 0, 0, 0), 0.0)
+	Draw.glow(plume, 90.0, Color(1.0, 0.45, 0.15, 0.7), Vector2(0, -26))
+	add_phase_node(2, plume)
+	add_phase_node(2, Draw.glow(_visual, 16.0, Color(1.0, 0.15, 0.1, 1.0), Vector2(8, -105)))
+	add_phase_node(2, Draw.glow(_sword, 120.0, Color(1.0, 0.4, 0.1, 0.75), Vector2(70, 0)))

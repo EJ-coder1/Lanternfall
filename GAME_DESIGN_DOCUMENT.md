@@ -1,6 +1,6 @@
 # Lanternfall: Echoes of the Sunken Crown. Game Design Document
 
-Version 0.2. What is verified and what is not is in `README.md`.
+Batch 9 source. The Android debug preset identifies the app as 0.2.0. See the [release handoff](RELEASE_HANDOFF.md) for test results.
 
 ## 1. Concept and pillars
 
@@ -24,7 +24,10 @@ guardian twisted by the dark, must be won back to relight the Crown.
 | Emerald Wilds | moonlit forest, fireflies, green moss | The Rootmother | Orla gives you the lantern's purpose |
 | Glimmerdeep Caverns | blue crystal, glass bats, motes | The Crystal Warden | Miner Tam's lost lamps |
 | Ashen Keep | red brick, torches, embers | The Ash Regent | Smith Dorrin reopens his forge |
+| Frostbound Mountains | snow, cloth trail markers and a frozen belfry | The Rime Matriarch | Kael tracks wolves along the Bell Pass |
 | The Sunken Crown | violet marble, braziers, stars | The Hollow King | Sage Veyra points the way up |
+
+Clearing the Crown opens the optional Ancient Sky Temple. Its three Flare lenses restore a wind shortcut and award the Dayglass Lens.
 
 ## 3. Core loop
 
@@ -42,6 +45,8 @@ talk to people for quests and shops, spend shards on gear, beat the guardian, cl
 | Flare | 25 light, 20 damage, reveals hidden stones for 8s |
 | Hurt | 1.1s invulnerability, 0.25s stun; armor reduces damage by a percentage, never below 1 |
 
+The spellbook holds four elements. Fire bursts around a target, Ice freezes ordinary enemies, Lightning chains between foes, and Arcane wards against one hit. Rank II costs 24 shards per spell and rank III costs 48. Flare has its own control throughout the campaign.
+
 ## 5. Gear (all in `item_db.gd`)
 
 | Weapon | Damage | Swing | Reach | Notes |
@@ -53,7 +58,7 @@ talk to people for quests and shops, spend shards on gear, beat the guardian, cl
 | Hollowbane | 22 | 0.44s | 78 | wide arcs |
 
 Armor: Traveler's Cloak (0%), Leather Vest (10%, +15 health), Ironbark Mail (20%, +30), Cinder Plate (30%, +45), Sunforged (40%, +60).
-Charms: Lantern (light regen +60%), Ember (Flare +50%), Vital (+30 health), Fortune (+50% shard drops).
+Charms: Lantern (light regen +60%), Ember (Flare +50%), Vital (+30 health), Fortune (+50% shard drops), Dayglass Lens (extends light bridges from 8s to 14s).
 Weapons upgrade three times at the smith: +20% damage each, 100/200/300 shards for cheap weapons, more for rare ones.
 
 ## 6. Enemies
@@ -65,6 +70,7 @@ Weapons upgrade three times at the smith: +20% damage each, 100/200/300 shards f
 | Glimmer Bat | Caverns, Sanctum | hangs, shivers 0.45s, dives where you stood, flies back |
 | Crystal Spitter | Caverns, Sanctum | rooted; charges its core, then fires a fan of three shards |
 | Ashplate Guard | Keep, Sanctum | shield blocks sword hits from the front; Flare, back hits, or heavy weapons beat it; slam shows a red zone |
+| Frostfang | Frostbound Mountains | howls before charging along the ground |
 | Hollow Husk | Sanctum | two-swing combo, each swing shows a red zone first |
 
 ## 7. Bosses
@@ -74,6 +80,7 @@ Weapons upgrade three times at the smith: +20% damage each, 100/200/300 shards f
 | The Rootmother | 300 | erupting roots under you, lobbed seeds, wide arm sweep | below 50%: more roots, more seeds, summons two crawlers |
 | The Crystal Warden | 380 | shard fans, crystal rain, a full-arena dash | below 50%: bigger fans, more crystals |
 | The Ash Regent | 460 | ground waves to jump, leaping slam, fireball volleys, sword combo | below 50%: double waves, fire pillars |
+| The Rime Matriarch | 540 | icicles, frost wave, dash | below half health she gains ice wings and an avalanche attack |
 | The Hollow King | 620 | teleport slam, columns of void, shard rings | below 66%: two husks; below 33%: wisps, denser attacks |
 
 Fights start when you cross the arena trigger: the gate closes, the camera locks, the boss speaks, the music changes.
@@ -81,14 +88,13 @@ Dying resets the fight. Beating the boss opens the gate, unlocks the exit portal
 
 ## 8. Quests
 
-Story: A Spark in the Hollow, Heart of the Hollow, Under Glass Hills, Ashes of the Keep, The Sunken Crown.
-Side: Gloom Cleanup, Lost Lamps, Bat Hunt, Ember Cores, Shield Breaker, Treasure Hunter.
+Story: A Spark in the Hollow, Heart of the Hollow, Under Glass Hills, Ashes of the Keep, The Silent Bell, The Sunken Crown.
+Side: Gloom Cleanup, Lost Lamps, Bat Hunt, Ember Cores, Shield Breaker, Tracks in the Snow, Treasure Hunter.
 Quests catch up on goals you already reached, so skipping an NPC never blocks the story.
 
-## 9. Economy (measured by script)
+## 9. Economy
 
-A full playthrough earns about 2,900 shards (1,400 from the world, 1,500 from quests). All gear costs 4,160 and all weapon
-upgrades about 3,400, so a player can afford roughly 40% of everything and must choose a build.
+Shards pay for gear, smithing and spell upgrades. Advancing all four spells from rank I to III costs 288 shards. Optional rewards include 60 shards in Tam’s Cache and 120 for Kael’s wolf hunt.
 
 ## 10. Technical
 
@@ -102,7 +108,7 @@ with real physics. Saves are JSON (version 2, old version 1 still loads).
 | Step | Scope |
 |---|---|
 | Next | Play it on the phone; tune touch layout, boss damage and the shard economy from real play |
-| Then | Hand-painted sprites and animation; a second spell; more regions; ladders and moving platforms |
+| Then | Review traversal and art priorities after device playtesting |
 | Later | Store listing, icon, trailer, trademark check on the name |
 
 Risks: balance has not been playtested by a person; real-device performance is unmeasured; scope grows faster than polish.

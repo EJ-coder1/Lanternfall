@@ -8,8 +8,10 @@ signal toast(text: String)
 signal level_completed
 signal enemy_killed(kind: String)
 signal quests_changed
+signal spell_changed
 signal equipment_changed
 signal boss_changed(boss_name: String, hp: int, max_hp: int, active: bool)
+signal boss_phase(phase: int)
 signal item_gained(id: String)
 signal interact_changed(available: bool)
 
@@ -29,6 +31,8 @@ var max_mana: float = BASE_MANA
 var shards: int = 0
 var inventory: Array = ["wickblade", "cloak"]
 var equipped: Dictionary = {"weapon": "wickblade", "armor": "cloak", "charm": ""}
+var selected_spell := "fire"
+var spell_ranks: Dictionary = {}
 var weapon_levels: Dictionary = {}
 var quests: Dictionary = {}
 var flags: Dictionary = {}
@@ -66,6 +70,8 @@ func _ready() -> void:
 func new_game() -> void:
 	inventory = ["wickblade", "cloak"]
 	equipped = {"weapon": "wickblade", "armor": "cloak", "charm": ""}
+	selected_spell = "fire"
+	spell_ranks = {}
 	weapon_levels = {}
 	quests = {}
 	flags = {}
@@ -133,6 +139,30 @@ func weapon_stats() -> Dictionary:
 	var w: Dictionary = (ItemDB.get_item(id)["w"] as Dictionary).duplicate()
 	w["dmg"] = ItemDB.weapon_damage(id, weapon_level(id))
 	return w
+
+
+func spell_rank(id: String) -> int:
+	return int(spell_ranks.get(id, 1))
+
+
+func select_spell(id: String) -> bool:
+	if not SpellBook.DATA.has(id):
+		return false
+	selected_spell = id
+	spell_changed.emit()
+	return true
+
+
+func upgrade_spell(id: String) -> bool:
+	if not SpellBook.DATA.has(id):
+		return false
+	var rank := spell_rank(id)
+	if rank >= SpellBook.MAX_RANK or shards < SpellBook.UPGRADE_COST[rank]:
+		return false
+	spell_ranks[id] = rank + 1
+	spend_shards(SpellBook.UPGRADE_COST[rank])
+	spell_changed.emit()
+	return true
 
 
 func flare_damage() -> int:
@@ -290,6 +320,12 @@ func start_quest(id: String, announce: bool = true) -> bool:
 			"boss":
 				if String(o["key"]) in bosses_defeated:
 					prog[i] = int(o["n"])
+			"kill":
+				if o.has("region"):
+					var layout := LevelBuilder.build(LevelDB.get_level(String(o["region"])))
+					for e: Dictionary in layout["entities"]:
+						if e.get("kind", "") == o["key"] and e["id"] in defeated_ids:
+							prog[i] = mini(int(o["n"]), int(prog[i]) + 1)
 			"post":
 				if String(o["key"]) in checkpoint_ids:
 					prog[i] = int(o["n"])
@@ -418,6 +454,7 @@ func to_dict() -> Dictionary:
 		"version": SAVE_VERSION,
 		"health": health, "shards": shards,
 		"inventory": inventory, "equipped": equipped, "weapon_levels": weapon_levels,
+		"spell": selected_spell, "spell_ranks": spell_ranks.duplicate(),
 		"quests": quests, "flags": flags,
 		"unlocked_levels": unlocked_levels, "completed_levels": completed_levels, "bosses_defeated": bosses_defeated,
 		"collected_ids": collected_ids, "defeated_ids": defeated_ids, "checkpoint_ids": checkpoint_ids,
@@ -461,6 +498,15 @@ func from_dict(d: Dictionary) -> bool:
 	if typeof(wl) == TYPE_DICTIONARY:
 		for k in (wl as Dictionary):
 			weapon_levels[String(k)] = clampi(int((wl as Dictionary)[k]), 0, ItemDB.MAX_UPGRADE)
+	var saved_spell: Variant = d.get("spell", "fire")
+	if saved_spell is String and SpellBook.DATA.has(saved_spell):
+		selected_spell = saved_spell
+	var ranks: Variant = d.get("spell_ranks", {})
+	if ranks is Dictionary:
+		for id in SpellBook.IDS:
+			var value: Variant = ranks.get(id, 1)
+			if value is int or value is float:
+				spell_ranks[id] = clampi(int(value), 1, SpellBook.MAX_RANK)
 	var qs: Variant = d.get("quests", {})
 	if typeof(qs) == TYPE_DICTIONARY:
 		quests = {}
@@ -474,7 +520,13 @@ func from_dict(d: Dictionary) -> bool:
 	var fl: Variant = d.get("flags", {})
 	flags = (fl as Dictionary).duplicate() if typeof(fl) == TYPE_DICTIONARY else {}
 	unlocked_levels = _strings(d.get("unlocked_levels", []), ["wilds"])
+	# Pre-mountain saves already through the Keep retain their Crown access
+	# and can visit the new pass without replaying the Regent.
+	if "sanctum" in unlocked_levels and not "frost" in unlocked_levels:
+		unlocked_levels.append("frost")
 	completed_levels = _strings(d.get("completed_levels", []), [])
+	if "sanctum" in completed_levels and not "sky" in unlocked_levels:
+		unlocked_levels.append("sky")
 	bosses_defeated = _strings(d.get("bosses_defeated", []), [])
 	collected_ids = _strings(d.get("collected_ids", []), [])
 	defeated_ids = _strings(d.get("defeated_ids", []), [])
@@ -530,6 +582,7 @@ func _register_inputs() -> void:
 	_action("move_right", [KEY_D, KEY_RIGHT], [JOY_BUTTON_DPAD_RIGHT], [[JOY_AXIS_LEFT_X, 1.0]])
 	_action("jump", [KEY_SPACE, KEY_W, KEY_UP], [JOY_BUTTON_A], [])
 	_action("attack", [KEY_J, KEY_X], [JOY_BUTTON_X], [])
+	_action("cast_spell", [KEY_F], [JOY_BUTTON_LEFT_SHOULDER], [])
 	_action("magic", [KEY_K, KEY_C], [JOY_BUTTON_B], [])
 	_action("dash", [KEY_SHIFT, KEY_L], [JOY_BUTTON_Y], [])
 	_action("interact", [KEY_E, KEY_ENTER], [JOY_BUTTON_RIGHT_SHOULDER], [])

@@ -105,16 +105,15 @@ func _build_visual() -> void:
 	Draw.glow(_eyes, 11.0, Color(1.0, 0.6, 0.2, 0.55), Vector2(3, 0))
 
 
-func _animate(_delta: float) -> void:
-	_visual.scale.x = float(dir)
+func _animate(delta: float) -> void:
+	var speed := clampf(absf(velocity.x) / CHASE_SPEED, 0, 1)
+	var crouch := smoothstep(0, WINDUP_TIME, state_t) if state == State.WINDUP else 0.0
+	var reach := 1.0 if state == State.LUNGE else 0.0
+	var response := 1.0 - exp(-19.0 * delta)
+	var shape := Vector2(1.0 - crouch * 0.10 + reach * 0.19, 1.0 - crouch * 0.32 - reach * 0.10)
+	_visual.scale = Vector2(float(dir) * lerpf(absf(_visual.scale.x), shape.x, response), lerpf(_visual.scale.y, shape.y, response))
+	_visual.position.x = lerpf(_visual.position.x, dir * (reach * 3.0 - crouch * 3.0), response)
 	for i in _legs.size():
-		_legs[i].rotation = sin(_time * 12.0 + i * 1.6) * 0.5 * clampf(absf(velocity.x) / 60.0, 0.0, 1.0)
-	if state == State.WINDUP:
-		var k := state_t / WINDUP_TIME
-		_visual.scale.y = lerpf(1.0, 0.7, k)
-		_visual.position.x = sin(_time * 60.0) * 1.5 * k
-		_eyes.modulate = Color(2.0, 2.0, 2.0) if int(_time * 20.0) % 2 == 0 else Color(2.0, 0.5, 0.4)
-	else:
-		_visual.scale.y = lerpf(_visual.scale.y, 1.0, 0.25)
-		_visual.position.x = 0.0
-		_eyes.modulate = Color.WHITE
+		var stride := sin(_time * 12.0 + i * 1.6) * 0.6 * speed
+		turn_joint(_legs[i], stride + (i - 1.5) * crouch * 0.28, delta)
+	_eyes.modulate = Color.WHITE.lerp(Color(2.0, 1.1, 0.65), crouch)

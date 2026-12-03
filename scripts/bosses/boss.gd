@@ -1,6 +1,6 @@
 class_name Boss
 extends Enemy
-## Base for the four bosses: phases, arena limits, and an attack loop driven by physics ticks
+## Base for the bosses: phases, arena limits, and an attack loop driven by physics ticks
 ## (so it freezes correctly when the game is paused and behaves the same on any device speed).
 
 signal tick
@@ -22,6 +22,15 @@ var arena_x1: float = 1000.0
 var floor_y: float = 600.0
 var rng := RandomNumberGenerator.new()
 
+const TRANSFORM_TIME := 1.5
+
+var form_scale: float = 1.0
+var form_scales: Dictionary = {1: 1.0, 2: 1.14, 3: 1.28}
+var phase_nodes: Dictionary = {}  # phase -> nodes that appear when the boss reaches it
+
+var _transform_t: float = 0.0
+var _cast_start := -100.0
+var _cast_warn := 0.0
 var _clock: float = 0.0
 var _goal_x: float = 0.0
 var _goal_speed: float = 0.0
@@ -39,6 +48,27 @@ func _ready() -> void:
 	_bar = Node2D.new()  # unused placeholder so the base class never touches a freed node
 	add_child(_bar)
 	_bar.visible = false
+	_build_phase_forms()
+
+
+func _build_phase_forms() -> void:
+	pass
+
+
+func add_phase_node(p: int, n: CanvasItem) -> void:
+	var parent := n.get_parent()
+	var pivot := Node2D.new()
+	pivot.visible = false
+	parent.add_child(pivot)
+	parent.move_child(pivot, n.get_index())
+	n.reparent(pivot, false)
+	if not phase_nodes.has(p):
+		phase_nodes[p] = []
+	phase_nodes[p].append(pivot)
+
+
+func is_transforming() -> bool:
+	return _transform_t > 0.0
 
 
 func set_arena(x0: float, x1: float, floor_at: float) -> void:
@@ -54,12 +84,15 @@ func activate() -> void:
 	Sfx.play("boss_roar")
 	Fx.shake(get_tree(), 8.0)
 	GameState.boss_changed.emit(boss_name, hp, max_hp, true)
+	GameState.boss_phase.emit(1)
 	_run()
 
 
 func _run() -> void:
 	await wait(1.4)
 	while not dead:
+		while _transform_t > 0.0 and not dead:
+			await tick
 		face_player()
 		await _attack_cycle()
 
@@ -79,7 +112,7 @@ func is_dangerous() -> bool:
 
 
 func take_damage(amount: int, from_pos: Vector2, kb: float = 200.0, source: String = "sword") -> void:
-	if dead or not active or intangible:
+	if dead or not active or intangible or _transform_t > 0.0:
 		return
 	var dmg := _filter_damage(amount, from_pos, kb, source)
 	if dmg <= 0:
@@ -92,13 +125,35 @@ func take_damage(amount: int, from_pos: Vector2, kb: float = 200.0, source: Stri
 		die()
 		return
 	var ratio := float(hp) / float(max_hp)
+	var target := phase
 	for i in phase_marks.size():
-		if ratio <= phase_marks[i] and phase == i + 1:
-			phase = i + 2
-			Sfx.play("boss_roar")
-			Fx.shake(get_tree(), 10.0)
-			Fx.ring(get_parent(), global_position, Color("ffffff"), 160.0, 0.5)
-			_on_phase(phase)
+		if ratio <= phase_marks[i] and target == i + 1:
+			target = i + 2
+	if target != phase:
+		phase = target
+		_begin_transformation(phase)
+
+
+func _begin_transformation(p: int) -> void:
+	## The boss roars, cannot be hurt for a moment, and changes shape. Its attack loop waits for it to finish.
+	_transform_t = TRANSFORM_TIME
+	Sfx.play("boss_roar")
+	Fx.shake(get_tree(), 12.0)
+	var c := global_position + Vector2(0, 0 if flying else -body_size().y * 0.5)
+	Fx.ring(get_parent(), c, Color.WHITE, 220.0, 0.7)
+	Fx.burst(get_parent(), c, death_color(), 30, 300.0, 0.8, 5.0)
+	for k in phase_nodes:
+		if int(k) <= p:
+			for n in phase_nodes[k]:
+				if is_instance_valid(n) and not n.visible:
+					n.visible = true
+					n.modulate.a = 0.0
+					create_tween().tween_property(n, "modulate:a", 1.0, 0.32)
+	var tw := create_tween()
+	tw.tween_property(self, "form_scale", float(form_scales.get(p, form_scales[3])), 0.9).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	GameState.toast.emit("%s is enraged!" % boss_name)
+	GameState.boss_phase.emit(p)
+	_on_phase(p)
 
 
 func die() -> void:
@@ -134,6 +189,13 @@ func _think(delta: float) -> void:
 	_clock += delta
 	if not flying:
 		apply_gravity(delta)
+	if _transform_t > 0.0:
+		_transform_t -= delta
+		velocity.x = 0.0
+		if flying:
+			velocity.y = 0.0
+		tick.emit()
+		return
 	if _goal_active:
 		var dxg := _goal_x - global_position.x
 		if absf(dxg) < 10.0:
@@ -192,8 +254,41 @@ func player_x() -> float:
 	return pl.global_position.x if pl else (arena_x0 + arena_x1) * 0.5
 
 
-func zone_at(world_pos: Vector2, size: Vector2, warn: float, active_t: float, dmg: int, col: Color) -> DamageZone:
-	var z := DamageZone.new().setup(size, warn, active_t, dmg, col)
+func cue_cast(warning: float) -> void:
+	# A volley may place multiple ground zones on one tick. Telegraph its first impact.
+	if is_equal_approx(_clock, _cast_start):
+		_cast_warn = minf(_cast_warn, warning)
+	else:
+		_cast_start = _clock
+		_cast_warn = warning
+
+
+func casting_weight() -> float:
+	var elapsed := _clock - _cast_start
+	if elapsed <= _cast_warn:
+		return smoothstep(0, _cast_warn * 0.72, elapsed)
+	return 1.0 - smoothstep(_cast_warn, _cast_warn + 0.25, elapsed)
+
+
+func add_mask(column: int, center: Vector2, size: Vector2, path := "res://assets/bosses/ceremonial_masks.png") -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var mask := Sprite2D.new()
+	mask.name = "PaintedMask"
+	mask.texture = load(path) as Texture2D
+	mask.region_enabled = true
+	mask.region_rect = Rect2(column * 128, 0, 128, 160)
+	mask.region_filter_clip_enabled = true
+	mask.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mask.position = center
+	mask.scale = size / Vector2(128, 160)
+	_visual.add_child(mask)
+
+
+func zone_at(world_pos: Vector2, size: Vector2, warn: float, active_t: float, dmg: int, col: Color, zone: DamageZone = null) -> DamageZone:
+	cue_cast(warn)
+	var z := zone if zone != null else DamageZone.new()
+	z.setup(size, warn, active_t, dmg, col)
 	get_parent().add_child(z)
 	z.global_position = world_pos
 	return z

@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="Lanternfall"
-config/description="Original fantasy action-adventure platformer: 4 regions, 4 bosses, gear, quests."
+config/description="Original fantasy action-adventure platformer: 6 regions, 5 bosses, gear, quests."
 run/main_scene="res://scenes/main_menu/main_menu.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.svg"

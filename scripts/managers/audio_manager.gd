@@ -49,18 +49,14 @@ func play(sfx_name: String, pitch_jitter: float = 0.0) -> void:
 func play_music(music_name: String) -> void:
 	if _current_music == music_name and _music.playing:
 		return
-	var stream := _load(MUSIC_DIR + music_name + ".wav")
+	var path := MUSIC_DIR + music_name + ".wav"
+	if not ResourceLoader.exists(path):
+		push_warning("Missing music: " + path)
+		return
+	# Only the player owns this track. Short sounds still use the shared SFX cache.
+	var stream := load(path) as AudioStreamWAV
 	if stream == null:
 		return
-	if stream is AudioStreamWAV:
-		var w := stream as AudioStreamWAV
-		var bytes_per_sample := 2 if w.format == AudioStreamWAV.FORMAT_16_BITS else 1
-		if w.stereo:
-			bytes_per_sample *= 2
-		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		w.loop_begin = 0
-		@warning_ignore("integer_division")
-		w.loop_end = w.data.size() / bytes_per_sample
 	_music.stream = stream
 	_current_music = music_name
 	_music.play()
@@ -68,6 +64,7 @@ func play_music(music_name: String) -> void:
 
 func stop_music() -> void:
 	_music.stop()
+	_music.stream = null
 	_current_music = ""
 
 

@@ -37,7 +37,7 @@ func _contact_active() -> bool:
 
 
 func _filter_damage(amount: int, from_pos: Vector2, kb: float, source: String) -> int:
-	if source == "flare":
+	if source == "flare" or (source == "finisher" and stagger_left > 0.0):
 		return amount
 	var from_front := (from_pos.x - global_position.x) * float(dir) >= 0.0
 	if from_front and state != State.RECOVER:
@@ -119,14 +119,16 @@ func _build_visual() -> void:
 	Draw.poly(_arm, [Vector2(-10, 48), Vector2(10, 48), Vector2(10, 62), Vector2(-10, 62)], Color("8a7872"), Color("3e302c"), Color(0.05, 0.02, 0.02, 0.95), 1.8)
 
 
-func _animate(_delta: float) -> void:
+func _animate(delta: float) -> void:
 	_visual.scale.x = float(dir)
+	var arm := -0.67 + sin(_time * 4.0) * 0.08
+	var shield := 0.0
 	if state == State.WINDUP:
-		var k := clampf(state_t / WINDUP_TIME, 0.0, 1.0)
-		_arm.rotation = lerpf(0.0, -2.6, k) if state_t < WINDUP_TIME else 1.3
-		_shield.rotation = -0.2
+		arm = strike_pose(state_t, WINDUP_TIME, -0.67, -2.9, -1.52, -0.95)
+		shield = -0.3
 	elif state == State.RECOVER:
-		_arm.rotation = 1.3
-	else:
-		_arm.rotation = lerpf(_arm.rotation, 0.3 + sin(_time * 4.0) * 0.1, 0.2)
-		_shield.rotation = 0.0
+		arm = -0.95
+		shield = 0.65
+	turn_joint(_arm, arm, delta)
+	turn_joint(_shield, shield, delta)
+	_shield.position.y = lerpf(_shield.position.y, -22.0 if state == State.RECOVER else -32.0, 1.0 - exp(-13.0 * delta))

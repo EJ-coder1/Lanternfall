@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal opened
 signal open_gear
+signal open_spells
 signal open_quests
 
 var _main: Control
@@ -31,6 +32,7 @@ func _ready() -> void:
 	v.add_child(title)
 	v.add_child(_button("Resume", close))
 	v.add_child(_button("Gear", func() -> void: open_gear.emit()))
+	v.add_child(_button("Spells", func() -> void: open_spells.emit()))
 	v.add_child(_button("Quests", func() -> void: open_quests.emit()))
 	v.add_child(_button("Settings", func() -> void:
 		_main.visible = false

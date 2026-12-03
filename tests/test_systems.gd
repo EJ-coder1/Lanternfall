@@ -16,6 +16,10 @@ func _run() -> void:
 	_quests()
 	_quests_catch_up()
 	_saves()
+	_mountain_progression()
+	_temple_unlock()
+	_spell_progression()
+	await _music_residency()
 	await _ui()
 	SaveSystem.delete_save()
 	finish()
@@ -47,7 +51,7 @@ func _data_integrity() -> void:
 				if not it.has("c"):
 					bad.append("%s charm has no effects" % id)
 	check("all %d items are complete and have icons" % ItemDB.ITEMS.size(), bad.is_empty(), str(bad))
-	check("there are 5 weapons, 5 armors, 4 charms", ItemDB.ids_for_slot("weapon").size() == 5 and ItemDB.ids_for_slot("armor").size() == 5 and ItemDB.ids_for_slot("charm").size() == 4)
+	check("there are 5 weapons, 5 armors, 5 charms", ItemDB.ids_for_slot("weapon").size() == 5 and ItemDB.ids_for_slot("armor").size() == 5 and ItemDB.ids_for_slot("charm").size() == 5)
 
 	bad = []
 	for qid in QuestDB.QUESTS:
@@ -88,7 +92,7 @@ func _data_integrity() -> void:
 			bad.append("%s music missing" % lid)
 		if not BiomeDB.BIOMES.has(String(d["biome"])):
 			bad.append("%s biome missing" % lid)
-		if StoryDB.lines(String(d["boss"]) + "_intro").is_empty() or StoryDB.lines(String(d["boss"]) + "_end").is_empty():
+		if d["boss"] != "" and (StoryDB.lines(String(d["boss"]) + "_intro").is_empty() or StoryDB.lines(String(d["boss"]) + "_end").is_empty()):
 			bad.append("%s boss dialogue missing" % lid)
 		if not ResourceLoader.exists("res://assets/textures/%s.png" % BiomeDB.get_biome(String(d["biome"]))["tex"]):
 			bad.append("%s texture missing" % lid)
@@ -133,8 +137,19 @@ func _levels() -> void:
 					shards += 1
 				"chest":
 					chests += 1
-		check("region %s has substance (enemies, shards, posts, chests, boss, secret)" % lid,
-			enemies >= 8 and shards >= 18 and posts >= 3 and chests >= 2 and not (L["arena"] as Dictionary).is_empty() and (L["lumens"] as Array).size() >= 6,
+		var finale_ok := not (L["arena"] as Dictionary).is_empty()
+		if lid == "sky":
+			var orders: Array = []
+			var arch_count := 0
+			for e: Dictionary in L["entities"]:
+				if e["type"] == "lens":
+					orders.append(e["order"])
+				elif e["type"] == "wind_arch":
+					arch_count += 1
+			orders.sort()
+			finale_ok = orders == [0, 1, 2] and arch_count == 2 and (L["arena"] as Dictionary).is_empty()
+		check("region %s has enemies, shards, posts, chests, a finale and a secret" % lid,
+			enemies >= 8 and shards >= 18 and posts >= 3 and chests >= 2 and finale_ok and (L["lumens"] as Array).size() >= 6,
 			"enemies=%d shards=%d posts=%d chests=%d lumens=%d" % [enemies, shards, posts, chests, (L["lumens"] as Array).size()])
 		check("region %s is long enough to be a real level" % lid, float(L["right"]) > 5000.0, "length=%s" % L["right"])
 		var ids: Dictionary = {}
@@ -145,11 +160,13 @@ func _levels() -> void:
 					dup = true
 				ids[e["id"]] = true
 		check("region %s entity ids are unique (saves depend on it)" % lid, not dup)
-	check("all six enemy types appear somewhere in the game", kinds.size() == 6, str(kinds.keys()))
+	check("all seven enemy types appear somewhere in the game", kinds.size() == 7, str(kinds.keys()))
 	var bosses: Dictionary = {}
 	for lid in LevelDB.ORDER:
-		bosses[LevelDB.get_level(lid)["boss"]] = true
-	check("four different bosses", bosses.size() == 4)
+		var boss_id := String(LevelDB.get_level(lid)["boss"])
+		if boss_id != "":
+			bosses[boss_id] = true
+	check("five different bosses", bosses.size() == 5)
 	var bad_layers: Array = []
 	for bid in BiomeDB.BIOMES:
 		var li := 0
@@ -180,7 +197,7 @@ func _levels() -> void:
 
 
 func _quest_feasibility() -> void:
-	var counts: Dictionary = {"crawler": 0, "wisp": 0, "bat": 0, "guard": 0, "spitter": 0, "husk": 0, "lamp": 0, "chest": 0}
+	var counts: Dictionary = {"frostfang": 0, "crawler": 0, "wisp": 0, "bat": 0, "guard": 0, "spitter": 0, "husk": 0, "lamp": 0, "chest": 0}
 	for lid in LevelDB.ORDER:
 		for e: Dictionary in LevelBuilder.build(LevelDB.get_level(lid))["entities"]:
 			match String(e["type"]):
@@ -294,6 +311,47 @@ func _quests() -> void:
 	check("finished quests do not pay twice", GameState.shards == n_before)
 
 
+func _mountain_progression() -> void:
+	GameState.new_game()
+	GameState.quest_event("talk", "orla")
+	GameState.quest_event("post", "wilds:cp1")
+	for id in ["rootmother", "warden", "regent"]:
+		GameState.boss_defeated(id)
+	check("the Regent opens the pass and the Rime quest", "frost" in GameState.unlocked_levels and GameState.quest_status("m_rime") == "active")
+	check("new runs reach the Crown through the mountains", not "sanctum" in GameState.unlocked_levels and GameState.quest_status("m_king") == "")
+	var old := GameState.to_dict().duplicate(true)
+	old["unlocked_levels"] = ["wilds", "caverns", "keep", "sanctum"]
+	old["quests"].erase("m_rime")
+	GameState.boss_defeated("rime")
+	check("Matriarch unlocks the Crown and starts the King quest", "sanctum" in GameState.unlocked_levels and GameState.quest_status("m_king") == "active")
+	for status in ["active", "done"]:
+		old["quests"]["m_king"] = {"s": status, "p": [1 if status == "done" else 0]}
+		if status == "done":
+			old["completed_levels"] = ["wilds", "caverns", "keep", "sanctum"]
+			old["bosses_defeated"].append("king")
+		check("old King's quest (%s) survives loading with the new pass" % status,
+			GameState.from_dict(old) and GameState.quest_status("m_king") == status and GameState.quest_status("m_rime") == "active"
+			and "frost" in GameState.unlocked_levels and "sanctum" in GameState.unlocked_levels and GameState.shards == int(old["shards"]))
+		var saved := GameState.to_dict()
+		check("mountain unlock stays unique across save reloads", GameState.from_dict(saved) and GameState.unlocked_levels.count("frost") == 1)
+
+
+func _temple_unlock() -> void:
+	GameState.new_game()
+	GameState.unlock_level("sanctum")
+	var before := GameState.to_dict().duplicate(true)
+	check("reaching the Crown does not unlock the postgame temple", GameState.from_dict(before) and not "sky" in GameState.unlocked_levels)
+	GameState.complete_level("sanctum")
+	check("clearing the Crown opens the temple and still ends the campaign", GameState.is_final_level_done() and "sky" in GameState.unlocked_levels)
+	var legacy := GameState.to_dict().duplicate(true)
+	legacy["unlocked_levels"].erase("sky")
+	legacy["flags"]["game_complete"] = true
+	legacy["shards"] = 1340
+	check("a completed Batch 5 save gains temple access and keeps its progress",
+		GameState.from_dict(legacy) and GameState.unlocked_levels.count("sky") == 1 and GameState.is_final_level_done()
+		and GameState.shards == 1340 and GameState.flags["game_complete"])
+
+
 func _quests_catch_up() -> void:
 	GameState.new_game()
 	GameState.boss_defeated("rootmother")
@@ -311,6 +369,50 @@ func _quests_catch_up() -> void:
 
 
 # -------------------------------------------------------------------- saves
+
+func _music_residency() -> void:
+	Sfx.play_music("keep")
+	var previous: WeakRef = weakref(Sfx._music.stream)
+	Sfx.play_music("boss")
+	var boss_track := Sfx._music.stream as AudioStreamWAV
+	check("boss track loops to its final audio frame", boss_track.loop_mode == AudioStreamWAV.LOOP_FORWARD and absi(boss_track.loop_end - roundi(boss_track.get_length() * boss_track.mix_rate)) <= 1)
+	# The audio mixer retires the old playback on its own wall-clock thread.
+	var deadline := Time.get_ticks_msec() + 2000
+	while previous.get_ref() != null and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	check("region music is released after changing track", previous.get_ref() == null)
+	Sfx.stop_music()
+	check("stopping music clears the active track", Sfx._music.stream == null and Sfx._current_music == "")
+	Sfx.play_music("keep")
+	check("previously released music can play again", Sfx._music.stream != null and Sfx._current_music == "keep")
+
+
+func _spell_progression() -> void:
+	GameState.new_game()
+	check("new spellbook equips rank-one Fire", GameState.selected_spell == "fire" and GameState.spell_rank("fire") == 1)
+	check("unknown spell cannot equip or upgrade", not GameState.select_spell("mist") and not GameState.upgrade_spell("mist"))
+	check("insufficient shards never purchase a rank", not GameState.upgrade_spell("fire") and GameState.shards == 0)
+	GameState.add_shards(288)
+	for id in SpellBook.IDS:
+		check("%s equips" % id, GameState.select_spell(id))
+		check("%s learns rank two" % id, GameState.upgrade_spell(id) and GameState.spell_rank(id) == 2)
+		check("%s learns rank three" % id, GameState.upgrade_spell(id) and GameState.spell_rank(id) == 3)
+		var balance := GameState.shards
+		check("%s stops at max rank" % id, not GameState.upgrade_spell(id) and GameState.shards == balance)
+	check("four full upgrades cost 288 shards", GameState.shards == 0)
+	check("spellbook saves to disk", SaveSystem.save_game())
+	GameState.new_game()
+	check("equipped spell and ranks load from disk", SaveSystem.load_game() and GameState.selected_spell == "arcane" and GameState.spell_rank("lightning") == 3)
+	var old := GameState.to_dict()
+	old.erase("spell")
+	old.erase("spell_ranks")
+	old.shards = 51
+	check("previous save retains shards and gains basic spells", GameState.from_dict(old) and GameState.selected_spell == "fire" and GameState.spell_rank("arcane") == 1 and GameState.shards == 51)
+	old.spell = "invalid"
+	old.spell_ranks = {"fire": 200, "ice": -9, "arcane": [], "bad": 2}
+	check("invalid spell fields recover safely", GameState.from_dict(old) and GameState.selected_spell == "fire" and GameState.spell_rank("fire") == 3 and GameState.spell_rank("ice") == 1 and GameState.spell_rank("arcane") == 1 and not GameState.spell_ranks.has("bad"))
+	SaveSystem.delete_save()
+
 
 func _saves() -> void:
 	GameState.new_game()
@@ -395,6 +497,15 @@ func _ui() -> void:
 	await frames(4)
 	check("main menu fills the screen and centers its buttons", menu.size.is_equal_approx(view) and absf((menu._main_box.get_child(0).global_position.x + menu._main_box.get_child(0).size.x * 0.5) - view.x * 0.5) < 6.0)
 	check("main menu: Continue is disabled without a save", menu._continue_btn.disabled)
+	check("Credits opens from the main menu", _press_buy(menu._main_box, "Credits") and menu._credits_box.visible)
+	check("Licenses opens from Credits", _press_buy(menu._credits_box, "Licenses") and menu._licenses_box.visible)
+	var scroll := menu._licenses_box.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	await frames(2)
+	var notice := (scroll.get_child(0) as Label).text
+	check("Licenses includes both font notices and the engine license", notice.contains("The Cinzel Project Authors") and notice.contains("The Nunito Project Authors") and notice.contains(Engine.get_license_text()))
+	check("license text fits horizontally and scrolls vertically", scroll.get_v_scroll_bar().max_value > scroll.size.y and not scroll.get_h_scroll_bar().visible)
+	check("Back from Licenses returns to Credits", _press_buy(menu._licenses_box, "Back") and menu._credits_box.visible)
+	check("Back from Credits returns to the main menu", _press_buy(menu._credits_box, "Back") and menu._main_box.visible)
 	SaveSystem.save_game()
 	menu._show(menu._main_box)
 	check("main menu: Continue is enabled with a save", not menu._continue_btn.disabled)
@@ -405,7 +516,25 @@ func _ui() -> void:
 	var map: Control = load("res://scenes/world_map/world_map.tscn").instantiate()
 	add_child(map)
 	await frames(4)
-	check("world map shows four regions", map._cards.size() == 4)
+	check("world map shows six regions", map._cards.size() == 6)
+	var card_row_fits := true
+	for card: Button in map._cards:
+		var bounds := card.get_global_rect()
+		card_row_fits = card_row_fits and bounds.position.x >= 0 and bounds.end.x <= map.size.x
+	check("all six map cards fit the landscape viewport", card_row_fits)
+	var frost_index := LevelDB.ORDER.find("frost")
+	var card: Button = map._cards[frost_index]
+	var image := card.find_children("*", "TextureRect", true, false)[0] as TextureRect
+	check("mountain map card displays the Bell Pass landscape", image.texture.resource_path.ends_with("/ui/regions/frost.webp"))
+	for pressed in [true, false]:
+		var tap := InputEventMouseButton.new()
+		tap.position = image.get_global_rect().get_center()
+		tap.global_position = tap.position
+		tap.button_index = MOUSE_BUTTON_LEFT
+		tap.pressed = pressed
+		get_viewport().push_input(tap, true)
+	await frames(2)
+	check("tapping the illustration selects the region and names its unlock requirement", map._selected == frost_index and map._enter.disabled and map._info_text.text.contains("Ashen Keep"))
 	map._select(1)
 	check("locked region cannot be entered", map._enter.disabled and map._enter.text == "Locked")
 	GameState.unlock_level("caverns")
@@ -415,6 +544,11 @@ func _ui() -> void:
 	await frames(4)
 	map._select(1)
 	check("an unlocked region can be entered", not map._enter.disabled)
+	GameState.complete_level("sanctum")
+	map._select(LevelDB.ORDER.find("sky"))
+	await frames(3)
+	var details := map._info_name.get_parent().get_parent().get_parent() as Control
+	check("the postgame destination and its full details fit on the map", not map._enter.disabled and map._info_boss.text.contains("0 / 3") and details.get_global_rect().end.y <= view.y)
 	map.queue_free()
 	await frames(2)
 
@@ -426,6 +560,12 @@ func _ui() -> void:
 	ov.open_tab("gear")
 	await frames(2)
 	check("gear screen opens and pauses the game", ov.visible and get_tree().paused and ov._content.get_child_count() > 3)
+	ov._tab_buttons.spells.pressed.emit()
+	var cards := ov._content.get_child(0)
+	check("spell tab presents four spell cards", cards.get_child_count() == 4)
+	check("Ice equips from its own card", _press_buy(cards.get_child(1), "Equip") and GameState.selected_spell == "ice")
+	cards = ov._content.get_child(0)
+	check("Ice upgrades from its own card", _press_buy(cards.get_child(1), "Upgrade · 24 shards") and GameState.spell_rank("ice") == 2)
 	ov.open_tab("quests")
 	await frames(2)
 	check("quest screen lists active quests", ov._content.get_child_count() >= 3)
@@ -472,6 +612,14 @@ func _ui() -> void:
 	GameState.touch_mode = 1
 	add_child(tc)
 	await frames(2)
+	var spell_touch := InputEventScreenTouch.new()
+	spell_touch.position = tc._buttons.spell.pos
+	spell_touch.index = 8
+	spell_touch.pressed = true
+	tc._input(spell_touch)
+	check("elemental touch button has an independent cast action", Input.is_action_pressed("cast_spell") and not Input.is_action_pressed("magic"))
+	spell_touch.pressed = false
+	tc._input(spell_touch)
 	var use_pos: Vector2 = tc._buttons["use"]["pos"]
 	var tp := InputEventScreenTouch.new()
 	tp.index = 3
@@ -504,6 +652,22 @@ func _ui() -> void:
 	check("multi-touch: DASH and move right at the same time", Input.is_action_pressed("dash") and Input.is_action_pressed("move_right"))
 	tc.release_all()
 	check("release_all clears every action", not Input.is_action_pressed("dash") and not Input.is_action_pressed("move_right"))
+	get_tree().paused = true
+	tc._input(tr)
+	check("paused overlay rejects movement touches", not Input.is_action_pressed("move_right"))
+	get_tree().paused = false
+	tc._input(tr)
+	tc.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check("focus loss releases a held finger", not Input.is_action_pressed("move_right") and tc._down_fingers.is_empty())
+	var stray := InputEventScreenDrag.new()
+	stray.index = tr.index
+	stray.position = right_pos
+	tc._input(stray)
+	check("a stale drag cannot restart movement after focus returns", not Input.is_action_pressed("move_right"))
+	tc._input(tr)
+	check("fresh touch works after focus returns", Input.is_action_pressed("move_right"))
+	tc.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	check("backgrounding releases touch movement", not Input.is_action_pressed("move_right"))
 	var all_inside := true
 	for id in tc._buttons:
 		var pos: Vector2 = tc._buttons[id]["pos"]
@@ -522,6 +686,91 @@ func _ui() -> void:
 	check("touch buttons do not overlap each other", not overlap)
 	GameState.touch_mode = 0
 	tc.queue_free()
+
+	# --- scrolling a long list on a touch screen
+	var ts := TouchScroll.new()
+	ts.custom_minimum_size = Vector2(400, 300)
+	ts.position = Vector2(50, 50)
+	add_child(ts)
+	var col := VBoxContainer.new()
+	for i in 30:
+		col.add_child(UiKit.label("Row %d" % i, 30))
+	var tap_btn := Button.new()
+	tap_btn.text = "tap me"
+	tap_btn.custom_minimum_size = Vector2(300, 80)
+	col.add_child(tap_btn)
+	ts.add_child(col)
+	await frames(3)
+	ts.size = Vector2(400, 300)
+	await frames(2)
+	var presses := [0]
+	tap_btn.pressed.connect(func() -> void:
+		if ts.dragging:
+			return
+		presses[0] += 1)
+	var t_down := InputEventScreenTouch.new()
+	t_down.index = 0
+	t_down.position = Vector2(200, 300)
+	t_down.pressed = true
+	ts._input(t_down)
+	var t_up := InputEventScreenTouch.new()
+	t_up.index = 0
+	t_up.position = Vector2(200, 300)
+	t_up.pressed = false
+	ts._input(t_up)
+	check("a plain tap does not scroll the list or count as a drag", ts.scroll_vertical == 0 and not ts.dragging)
+	ts._input(t_down)
+	for i in 6:
+		var d := InputEventScreenDrag.new()
+		d.index = 0
+		d.position = Vector2(200, 300 - i * 40)
+		d.relative = Vector2(0, -40)
+		ts._input(d)
+	check("dragging a finger up scrolls the list down", ts.scroll_vertical >= 200, "scroll=%d" % ts.scroll_vertical)
+	check("a drag is flagged so the button under the finger ignores it", ts.dragging)
+	ts._input(t_up)
+	tap_btn.pressed.emit()
+	check("the release that ends a drag does not press a button", presses[0] == 0)
+	await frames(30)
+	check("after the drag settles, taps work again", not ts.dragging)
+	tap_btn.pressed.emit()
+	check("a normal tap on a button inside the list works", presses[0] == 1)
+	var before := ts.scroll_vertical
+	var drag_back_down := InputEventScreenTouch.new()
+	drag_back_down.index = 0
+	drag_back_down.position = Vector2(200, 100)
+	drag_back_down.pressed = true
+	ts._input(drag_back_down)
+	var d2 := InputEventScreenDrag.new()
+	d2.index = 0
+	d2.position = Vector2(200, 220)
+	d2.relative = Vector2(0, 120)
+	ts._input(d2)
+	check("dragging down scrolls back up", ts.scroll_vertical < before, "%d -> %d" % [before, ts.scroll_vertical])
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.pressed = false
+	ts._input(up)
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.position = Vector2(200, 200)
+	var wb := ts.scroll_vertical
+	ts._input(wheel)
+	check("the mouse wheel scrolls too", ts.scroll_vertical > wb)
+	var outside := InputEventScreenTouch.new()
+	outside.index = 0
+	outside.position = Vector2(900, 900)
+	outside.pressed = true
+	ts._input(outside)
+	var d3 := InputEventScreenDrag.new()
+	d3.index = 0
+	d3.position = Vector2(900, 800)
+	d3.relative = Vector2(0, -100)
+	var sv := ts.scroll_vertical
+	ts._input(d3)
+	check("a drag that starts outside the list does not scroll it", ts.scroll_vertical == sv)
+	check("the scrollbar is wide enough to grab with a thumb", ts.get_v_scroll_bar().custom_minimum_size.x >= 28.0)
+	ts.queue_free()
 
 	var hud: Hud = load("res://scenes/ui/hud.tscn").instantiate()
 	add_child(hud)

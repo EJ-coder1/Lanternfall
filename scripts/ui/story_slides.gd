@@ -107,7 +107,7 @@ func _finish() -> void:
 
 func _show_credits() -> void:
 	_finished = false
-	_slides = ["Thank you for playing Lanternfall.\nShards: %d    Quests completed: %d" % [GameState.shards, _done_quests()]]
+	_slides = ["The Ancient Sky Temple is open on the world map.\nThank you for playing Lanternfall.\nShards: %d    Quests completed: %d" % [GameState.shards, _done_quests()]]
 	_index = 0
 	_show_slide()
 	_hint.text = "tap for main menu"

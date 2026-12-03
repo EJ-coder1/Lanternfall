@@ -3,6 +3,9 @@ extends RefCounted
 ## Tiny helpers for drawing shaded, outlined shapes out of Polygon2D nodes.
 
 
+static var _additive: CanvasItemMaterial
+
+
 static func poly(parent: Node, pts: Array, top: Color, bottom: Color = Color(0, 0, 0, 0), outline: Color = Color(0.03, 0.05, 0.07, 0.95),
 		ow: float = 1.8, pos: Vector2 = Vector2.ZERO) -> Polygon2D:
 	if bottom.a == 0.0:
@@ -67,9 +70,10 @@ static func glow(parent: Node, radius: float, color: Color, pos: Vector2 = Vecto
 	p.polygons = tris
 	p.vertex_colors = cols
 	p.position = pos
-	var mat := CanvasItemMaterial.new()
-	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	p.material = mat
+	if _additive == null:
+		_additive = CanvasItemMaterial.new()
+		_additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	p.material = _additive
 	p.add_to_group("glow")
 	p.visible = GameState.quality == 0
 	parent.add_child(p)

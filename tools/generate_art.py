@@ -162,6 +162,10 @@ def charm(gem_top, gem_bottom, glow_c, shape="gem"):
         pts = [(48 + 12 * math.sin(t) ** 3 * 0.9, 58 - (10 * math.cos(t) - 4 * math.cos(2 * t) - 1.5 * math.cos(3 * t)) * 0.85)
                for t in np.linspace(0, math.tau, 30, endpoint=False)]
         gpoly(im, pts, gem_top, gem_bottom, DARK, 1.5)
+    elif shape == "lens":
+        circle(im, 48, 59, 13, gem_top, gem_bottom, DARK, 1.5)
+        circle(im, 48, 59, 8, (249, 225, 155, 255), (152, 169, 129, 255), DARK, 1)
+        gpoly(im, [(41, 60), (52, 50), (55, 52), (44, 63)], (255, 255, 243, 245), (202, 240, 230, 200))
     elif shape == "coin":
         circle(im, 48, 60, 12, gem_top, gem_bottom, DARK, 1.5)
         gpoly(im, [(46, 52), (50, 52), (50, 68), (46, 68)], (255, 255, 255, 160), (255, 255, 255, 90))
@@ -227,6 +231,7 @@ def make_icons():
         "lantern_charm": charm((255, 236, 160, 255), (240, 170, 50, 255), (255, 200, 100)),
         "ember_charm": charm((255, 150, 90, 255), (200, 50, 30, 255), (255, 100, 50)),
         "vital_charm": charm((255, 120, 120, 255), (190, 40, 60, 255), (255, 90, 100), "heart"),
+        "dayglass": charm((244, 255, 221, 255), (95, 190, 178, 255), (155, 240, 208), "lens"),
         "fortune_charm": charm((170, 240, 150, 255), (60, 150, 70, 255), (130, 240, 130), "coin"),
     }
     for k in ("shard", "heart", "light", "quest", "bag", "map", "pause", "dash", "lock", "check", "skull"):
@@ -338,15 +343,38 @@ def stone_texture(name, base, light, dark, seed, brick=False, veins=False, spark
     img.save(f"assets/textures/{name}.png")
 
 
+def rime_mask():
+    img = canvas(128, 160)
+    snow = (238, 249, 239, 255)
+    blue = (98, 137, 160, 255)
+    dark = (39, 61, 85, 255)
+    brass = (223, 187, 113, 255)
+    gpoly(img, [(14, 17), (48, 36), (64, 26), (80, 36), (114, 17), (110, 91),
+                (87, 119), (64, 146), (41, 119), (18, 91)], snow, blue, INK)
+    for side in [-1, 1]:
+        def facet(points, top, bottom):
+            gpoly(img, [(64 + side * x, y) for x, y in points], top, bottom)
+        facet([(0, 49), (28, 45), (47, 25), (36, 62), (8, 77)], snow, blue)
+        facet([(7, 76), (37, 63), (28, 84), (11, 91)], INK, dark)
+        facet([(12, 79), (29, 72), (23, 81)], snow, brass)
+        facet([(10, 95), (34, 87), (18, 115), (5, 130)], blue, snow)
+        facet([(38, 41), (55, 7), (48, 51)], snow, blue)
+    gpoly(img, [(64, 73), (72, 91), (64, 119), (56, 91)], brass, dark)
+    finish(img, 128, 160).save("assets/bosses/rime_mask.png")
+
+
 def make_textures():
     os.makedirs("assets/textures", exist_ok=True)
     stone_texture("ground_wilds", (44, 66, 62), (66, 94, 84), (24, 40, 40), 1)
     stone_texture("ground_caverns", (40, 44, 82), (68, 76, 128), (20, 22, 48), 2, sparkle=(150, 220, 255))
     stone_texture("ground_keep", (70, 48, 46), (104, 70, 62), (34, 24, 26), 3, brick=True)
+    stone_texture("ground_sky", (84, 86, 92), (159, 152, 133), (52, 60, 68), 9, brick=True)
+    stone_texture("ground_frost", (63, 86, 106), (102, 132, 147), (32, 51, 68), 5, sparkle=(201, 231, 235))
     stone_texture("ground_sanctum", (52, 40, 78), (92, 72, 130), (26, 20, 44), 4, veins=True)
 
 
 if __name__ == "__main__":
+    rime_mask()
     make_icons()
     make_ui()
     make_textures()

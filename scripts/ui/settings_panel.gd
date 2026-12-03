@@ -25,13 +25,19 @@ func _ready() -> void:
 		Sfx.apply_volumes()))
 	_touch_btn = _cycle_row("Touch controls", TOUCH_NAMES[GameState.touch_mode], func() -> void:
 		GameState.touch_mode = (GameState.touch_mode + 1) % 3
-		_touch_btn.text = TOUCH_NAMES[GameState.touch_mode])
+		_touch_btn.text = TOUCH_NAMES[GameState.touch_mode]
+		var lvl := get_tree().get_first_node_in_group("level") as Level
+		if lvl:
+			lvl.touch.release_all()
+			lvl.touch.visible = GameState.touch_visible())
 	_quality_btn = _cycle_row("Graphics", QUALITY_NAMES[GameState.quality], func() -> void:
 		GameState.quality = 1 - GameState.quality
 		_quality_btn.text = QUALITY_NAMES[GameState.quality]
 		var lvl := get_tree().get_first_node_in_group("level") as Level
 		if lvl:
-			lvl.apply_quality())
+			lvl.apply_quality()
+		else:
+			Scenery.apply_quality(get_tree(), GameState.quality))
 	_shake_btn = _cycle_row("Screen shake", "On" if GameState.screen_shake else "Off", func() -> void:
 		GameState.screen_shake = not GameState.screen_shake
 		_shake_btn.text = "On" if GameState.screen_shake else "Off")

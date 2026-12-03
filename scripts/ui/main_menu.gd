@@ -5,6 +5,7 @@ var _panels: Array[Control] = []
 var _main_box: Control
 var _settings_box: Control
 var _credits_box: Control
+var _licenses_box: Control
 var _continue_btn: Button
 
 
@@ -128,12 +129,38 @@ func _build_credits() -> void:
 	var t := UiKit.label("Credits", 40, UiKit.GOLD, true)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var body := UiKit.label("Lanternfall\nAn original game by EJ.\n\nCode, art and audio: original, generated for this project.\nFonts: Cinzel and Nunito (SIL Open Font License).\nEngine: Godot (MIT License).", 24)
+	var body := UiKit.label("Lanternfall · Batch 9\nAn original game by EJ.\n\nCode, art and audio: original, generated for this project.\nFonts: Cinzel and Nunito (SIL Open Font License).\nEngine: Godot (MIT License).", 24)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.custom_minimum_size = Vector2(720, 0)
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(body)
+	v.add_child(_menu_button("Licenses", _open_licenses))
 	v.add_child(_menu_button("Back", func() -> void: _show(_main_box)))
+
+
+func _open_licenses() -> void:
+	if _licenses_box == null:
+		_licenses_box = _centered()
+		var panel := PanelContainer.new()
+		_licenses_box.add_child(panel)
+		var column := VBoxContainer.new()
+		panel.add_child(column)
+		column.add_child(UiKit.label("Licenses", 40, UiKit.GOLD, true))
+		var scroll := TouchScroll.new()
+		scroll.custom_minimum_size = Vector2(900, 350)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		column.add_child(scroll)
+		var notices := PackedStringArray()
+		for font_name in ["Cinzel", "Nunito"]:
+			var path := "res://assets/fonts/OFL-%s.txt" % font_name
+			notices.append(FileAccess.get_file_as_string(path))
+		notices.append("Godot Engine\n" + Engine.get_license_text())
+		var body := UiKit.label("\n\n".join(notices), 22)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(body)
+		column.add_child(_menu_button("Back", func() -> void: _show(_credits_box)))
+	_show(_licenses_box)
 
 
 func _on_new_game() -> void:

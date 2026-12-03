@@ -16,6 +16,9 @@ func _run() -> void:
 	await _reach_limits()
 	await _bot_runs()
 	await _combat()
+	await _elemental_magic()
+	await _finisher()
+	await _animation()
 	await _damage_sources()
 	await _enemies()
 	await _bosses()
@@ -74,6 +77,98 @@ func clear_hazards() -> void:
 
 
 # ----------------------------------------------------------------- movement
+
+func _elemental_magic() -> void:
+	GameState.new_game()
+	var world := make_world([Rect2(-800, 600, 4800, 600), Rect2(156, 420, 12, 180)])
+	var player := spawn_player(world, Vector2(0, 577))
+	var foes: Array[Enemy] = []
+	for x_pos in [70, 115, 180, -90]:
+		var enemy := spawn_enemy(world, "crawler", Vector2(x_pos, 600))
+		enemy.set_physics_process(false)
+		enemy.hp = 200
+		foes.append(enemy)
+	await frames(3)
+	check("Fire spends 18 light", player.cast_spell() and GameState.mana == 82)
+	check("Fire hits both sides of a close pack", foes[0].hp == 178 and foes[1].hp == 178)
+	check("a wall stops Fire splash and facing limits aim", foes[2].hp == 200 and foes[3].hp == 200)
+	check("repeat cast on cooldown keeps light", not player.cast_spell() and GameState.mana == 82)
+	GameState.select_spell("ice")
+	check("Ice can cast while Fire cools down", player.cast_spell() and GameState.mana == 58)
+	check("Ice only freezes its first target", is_equal_approx(foes[0].frozen_left, SpellBook.freeze_time(1)) and foes[1].frozen_left == 0 and not foes[0].is_dangerous())
+	foes[0].set_physics_process(true)
+	var x_before := foes[0].position.x
+	await frames(20)
+	check("frozen enemy holds position", is_equal_approx(foes[0].position.x, x_before))
+	await frames(55)
+	check("ice melts and normal enemy behavior returns", foes[0].frozen_left == 0 and foes[0].modulate == Color.WHITE)
+	foes[0].set_physics_process(false)
+	foes[0].position.x = 70
+	GameState.select_spell("lightning")
+	GameState.set_mana(31)
+	check("insufficient light starts no Lightning cooldown", not player.cast_spell() and GameState.mana == 31 and not player.spell_cooldowns.has("lightning"))
+	GameState.set_mana(100)
+	var prior: Array = foes.map(func(e: Enemy) -> int: return e.hp)
+	check("Lightning spends 32 light", player.cast_spell() and GameState.mana == 68)
+	check("Lightning chains once at first rank, obeying walls", foes[0].hp == prior[0] - 14 and foes[1].hp == prior[1] - 14 and foes[2].hp == prior[2] and foes[3].hp == prior[3])
+	GameState.select_spell("arcane")
+	check("Arcane arms a three-second ward", player.cast_spell() and player.ward_left == 3 and GameState.mana == 40)
+	var health := GameState.health
+	player.take_damage(19, Vector2.ZERO)
+	check("ward consumes one hit without health loss", GameState.health == health and player.ward_left == 0)
+	player._invuln = 0
+	player.take_damage(19, Vector2.ZERO)
+	check("next unwarded hit costs health", GameState.health < health)
+	player.respawn()
+	check("respawn clears spells in progress", player.ward_left == 0 and player.spell_cooldowns.is_empty())
+	await cleanup(world)
+	GameState.new_game()
+	world = make_world()
+	player = spawn_player(world, Vector2(0, 577))
+	foes.clear()
+	for x_pos in [80, 205, 330, 455]:
+		var enemy := spawn_enemy(world, "crawler", Vector2(x_pos, 600))
+		enemy.set_physics_process(false)
+		enemy.hp = 200
+		foes.append(enemy)
+	await frames(3)
+	GameState.select_spell("lightning")
+	GameState.add_shards(72)
+	GameState.upgrade_spell("lightning")
+	GameState.upgrade_spell("lightning")
+	await hold("cast_spell", 2)
+	check("cast input fires rank-three Lightning across four distinct foes", foes.all(func(e: Enemy) -> bool: return e.hp == 178))
+	GameState.select_spell("arcane")
+	GameState.set_mana(100)
+	player.cast_spell()
+	await frames(185)
+	check("unused ward expires without blocking future damage", player.ward_left == 0)
+	check("spell cooldown elapses in gameplay time", player.spell_cooldowns.lightning == 0)
+	await cleanup(world)
+	GameState.new_game()
+	world = make_world([Rect2(-800, 600, 4800, 600), Rect2(60, 400, 12, 200)])
+	player = spawn_player(world, Vector2(0, 577))
+	var boss := Rootmother.new()
+	boss.position = Vector2(160, 600)
+	world.add_child(boss)
+	boss.set_physics_process(false)
+	await frames(3)
+	var full_hp := boss.hp
+	GameState.select_spell("ice")
+	boss.active = true
+	player.cast_spell()
+	check("solid wall stops the initial spell", boss.hp == full_hp)
+	player.position.x = 100
+	player.spell_cooldowns.clear()
+	boss.intangible = true
+	player.cast_spell()
+	check("intangible boss ignores targeted magic", boss.hp == full_hp)
+	boss.intangible = false
+	player.spell_cooldowns.clear()
+	player.cast_spell()
+	check("active boss takes Ice damage and resists freeze", boss.hp == full_hp - SpellBook.power("ice", 1) and boss.frozen_left == 0)
+	await cleanup(world)
+
 
 func _movement() -> void:
 	GameState.new_game()
@@ -219,7 +314,7 @@ func _bot_region(id: String) -> Dictionary:
 	p.kill_y = float(L["kill_y"])
 	p._invuln = 99999.0
 	var arena: Dictionary = L["arena"]
-	var goal_x: float = float(arena["x0"]) + 150.0
+	var goal_x := float(arena["x0"]) + 150.0 if not arena.is_empty() else float(L["right"]) - 120.0
 	var space := p.get_world_2d().direct_space_state
 	Input.action_press("move_right")
 	var jump_hold := 0
@@ -263,7 +358,7 @@ func _bot_region(id: String) -> Dictionary:
 func _bot_runs() -> void:
 	for id in LevelDB.ORDER:
 		var r := await _bot_region(id)
-		check("BOT: a simple run-and-jump bot reaches the boss arena of %s with real physics" % id, bool(r["ok"]),
+		check("BOT: a simple run-and-jump bot reaches the final area of %s with real physics" % id, bool(r["ok"]),
 			"stopped at x=%.0f of %.0f after %d frames" % [r["x"], r["goal"], r["frames"]])
 
 
@@ -327,7 +422,7 @@ func _combat() -> void:
 		await _swing(p)
 		await frames(40)
 		check("weapon %s: swing connects and deals %d damage" % [wid, int(w["dmg"])], before - dm.hp == int(w["dmg"]), "dealt %d" % (before - dm.hp))
-		check("weapon %s: builds its own look without errors (type %s)" % [wid, w["type"]], p._wpn_pivot.get_child_count() >= 2)
+		check("weapon %s: builds its own look without errors (type %s)" % [wid, w["type"]], p.rig.weapon_arm.get_child_count() >= 2 and p.rig.weapon_grip.get_child_count() >= 2)
 		await cleanup(world)
 
 	GameState.new_game()
@@ -602,6 +697,27 @@ func _enemies() -> void:
 	clear_hazards()
 	await cleanup(world)
 
+	# The pack hunter commits to its line after an audible wind-up.
+	world = make_world()
+	p = spawn_player(world, Vector2(50, 570))
+	p._invuln = 99999.0
+	var wolf := spawn_enemy(world, "frostfang", Vector2(260, 600)) as Frostfang
+	var howl_ticks := 0
+	var charge_ticks := 0
+	var rested := false
+	for i in 140:
+		await get_tree().physics_frame
+		if wolf.state == Frostfang.State.HOWL and not wolf.is_dangerous():
+			howl_ticks += 1
+		if wolf.state == Frostfang.State.CHARGE and is_equal_approx(absf(wolf.velocity.x), 540.0):
+			charge_ticks += 1
+		if wolf.state == Frostfang.State.REST:
+			rested = not wolf.is_dangerous()
+			break
+	check("Frostfang howls for 0.6 seconds before it can hurt the player", howl_ticks >= 35 and howl_ticks <= 38)
+	check("Frostfang charges at full speed and leaves a punish window", charge_ticks > 12 and rested)
+	await cleanup(world)
+
 	# --- every enemy can be killed, is remembered as defeated, and counts for quests
 	for kind in Level.ENEMY_SCENES:
 		GameState.new_game()
@@ -623,10 +739,11 @@ func _enemies() -> void:
 # -------------------------------------------------------------------- bosses
 
 const BOSS_ATTACKS := {
-	"rootmother": ["_roots", "_seeds", "_sweep"],
-	"warden": ["_fan", "_rain", "_dash"],
-	"regent": ["_wave", "_leap", "_volley", "_combo", "_pillars"],
-	"king": ["_teleport_slam", "_columns", "_ring"],
+	"rootmother": ["_roots", "_seeds", "_sweep", "_thorn_ring"],
+	"warden": ["_fan", "_rain", "_dash", "_shatter_nova"],
+	"regent": ["_wave", "_leap", "_volley", "_combo", "_pillars", "_inferno"],
+	"rime": ["_icicles", "_frost_wave", "_blizzard_dash", "_avalanche"],
+	"king": ["_teleport_slam", "_columns", "_ring", "_void_collapse"],
 }
 
 
@@ -636,6 +753,8 @@ func _make_boss(id: String) -> Boss:
 			return Rootmother.new()
 		"warden":
 			return Warden.new()
+		"rime":
+			return RimeMatriarch.new()
 		"regent":
 			return Regent.new()
 	return HollowKing.new()
@@ -649,13 +768,17 @@ func _attack_runs(boss: Boss, method: String) -> bool:
 		done[0] = true
 	runner.call()
 	var seen := false
+	var warned := false
 	var guard := 0
 	while not done[0] and guard < 1200:
 		await get_tree().physics_frame
+		if boss.casting_weight() > 0.2:
+			warned = true
 		if hazards() > 0:
 			seen = true
 		guard += 1
 	clear_hazards()
+	check("%s %s has a visible cast cue" % [boss.boss_id, method], warned)
 	return seen and done[0]
 
 
@@ -673,6 +796,7 @@ func _bosses() -> void:
 		boss.active = true
 		await frames(5)
 		check("%s: boss spawns with %d HP in its arena" % [id, boss.max_hp], boss.hp == boss.max_hp and boss.max_hp >= 300)
+		check("%s loads its face artwork" % id, boss._visual.get_node_or_null("PaintedMask") is Sprite2D)
 		for method in BOSS_ATTACKS[id]:
 			var ok := await _attack_runs(boss, String(method))
 			check("%s: attack %s runs to completion and shows a warning/projectile" % [id, method], ok)
@@ -687,7 +811,27 @@ func _bosses() -> void:
 		var phase_before := boss.phase
 		boss.take_damage(int(boss.max_hp * 0.55), Vector2(0, 570), 200.0, "sword")
 		check("%s: crossing a health mark starts the next phase" % id, boss.phase > phase_before, "phase=%d" % boss.phase)
-		await frames(3)
+		check("%s: it begins a transformation" % id, boss.is_transforming())
+		var hp_frozen := boss.hp
+		boss.take_damage(30, Vector2(0, 570), 200.0, "sword")
+		check("%s: it cannot be hurt while it transforms" % id, boss.hp == hp_frozen)
+		await frames(130)
+		check("%s: the transformation ends and it can be hurt again" % id, not boss.is_transforming())
+		var visible_forms := 0
+		for k in boss.phase_nodes:
+			if int(k) <= boss.phase:
+				for n in boss.phase_nodes[k]:
+					if (n as CanvasItem).visible:
+						visible_forms += 1
+		check("%s: its second form appears (%d new parts) and it grows" % [id, visible_forms], visible_forms >= 4 and boss.form_scale > 1.05, "scale=%s" % boss.form_scale)
+		var hp_now := boss.hp
+		boss.take_damage(5, Vector2(0, 570), 200.0, "sword")
+		check("%s: damage counts again after the transformation" % id, boss.hp == hp_now - 5)
+		if id == "king":
+			boss.take_damage(int(boss.max_hp * 0.3), Vector2(0, 570), 200.0, "sword")
+			check("king: a third phase, the true form, with void wings", boss.phase == 3 and boss.is_transforming())
+			await frames(130)
+			check("king: true form is bigger still", boss.form_scale > 1.2)
 		if id == "rootmother":
 			check("rootmother: phase 2 summons two crawlers", boss._minions.size() == 2)
 		var killed := [false]
@@ -707,3 +851,170 @@ func _bosses() -> void:
 	b2.take_damage(50, Vector2(0, 570), 200.0, "flare")
 	check("a dormant boss cannot be damaged before the fight starts", b2.hp == b2.max_hp)
 	await cleanup(w2)
+
+
+# Samples the actual rig after physics steps. The movement and combat tests above
+# independently check travel distances, damage, reach, invulnerability and rewards.
+func _pose_angles(r: WickbearerRig) -> PackedFloat32Array:
+	return PackedFloat32Array([r.weapon_arm.rotation, r.back_arm.rotation, r.upper.rotation,
+		r.head.rotation, r.thigh_f.rotation, r.thigh_b.rotation, r.shin_f.rotation,
+		r.shin_b.rotation, r.cape.rotation, r.cape_hem.rotation])
+
+
+func _largest_step(before: PackedFloat32Array, after: PackedFloat32Array) -> float:
+	var largest := 0.0
+	for i in before.size():
+		largest = maxf(largest, absf(after[i] - before[i]))
+	return largest
+
+
+func _animation() -> void:
+	for wid in ItemDB.ids_for_slot("weapon"):
+		GameState.new_game()
+		GameState.give_item(wid, false)
+		GameState.equip(wid)
+		var world := make_world()
+		var p := spawn_player(world, Vector2(0, 570))
+		await frames(28)
+		var target := _dummy(world, Vector2(float(p._w["off"]), 600), 5000)
+		p._invuln = 999.0
+		await frames(3)
+		for combo in 3:
+			var hp := target.hp
+			var hit_time := -1.0
+			var contact_angle := INF
+			var biggest := 0.0
+			var previous := _pose_angles(p.rig)
+			Input.action_press("attack")
+			for frame in ceili(float(p._w["dur"]) * (1.15 if combo == 2 else 1.0) * 60) + 8:
+				await frames(1)
+				if frame == 0:
+					Input.action_release("attack")
+				var current := _pose_angles(p.rig)
+				biggest = maxf(biggest, _largest_step(previous, current))
+				previous = current
+				if target.hp < hp and hit_time < 0.0:
+					hit_time = p._attack_t
+					contact_angle = absf(p.rig.weapon_arm.rotation + p.rig.upper.rotation)
+			var k := 1.15 if combo == 2 else 1.0
+			var window_start := float(p._w["a0"]) * k
+			var hit_on_time := hit_time >= window_start - 0.0001 and hit_time <= window_start + 1.0/60.0 + 0.0001
+			check("%s swing %d reaches forward on first damage tick" % [wid, combo+1],
+				p._combo == combo and hit_on_time and contact_angle < 0.45,
+				"t=%.3f start=%.3f angle=%.3f combo=%d" % [hit_time, window_start, contact_angle, p._combo])
+			check("%s swing %d blends each joint within 0.42 radians per physics tick" % [wid, combo+1],
+				biggest <= 0.42, "max=%.3f" % biggest)
+		await cleanup(world)
+
+	GameState.new_game()
+	var world := make_world()
+	var p := spawn_player(world, Vector2(0, 570))
+	await frames(30)
+	var r := p.rig
+	check("hood uses the painted atlas", r.head.get_child(0) is Sprite2D)
+	var poses := {}
+	var biggest := 0.0
+	var previous := _pose_angles(r)
+	for tick in 170:
+		match tick:
+			0: Input.action_press("move_right")
+			24: Input.action_press("jump")
+			36: Input.action_release("jump")
+			70: Input.action_release("move_right")
+			78: Input.action_press("attack")
+			79: Input.action_release("attack")
+			81: Input.action_press("dash")
+			82: Input.action_release("dash")
+			119: p.take_damage(2, p.position + Vector2(50,0))
+		await frames(1)
+		var current := _pose_angles(r)
+		biggest = maxf(biggest, _largest_step(previous, current))
+		previous = current
+		if tick == 20:
+			poses["run"] = r.upper.rotation > 0.05 and absf(r.cape_hem.rotation) > 0.03
+		if tick == 31:
+			poses["jump"] = r.thigh_f.rotation
+		if tick == 50:
+			poses["fall"] = r.thigh_f.rotation
+		if tick == 86:
+			poses["dash"] = p._attack_t < 0 and r.upper.rotation > 0.2
+		if tick == 127:
+			poses["hurt"] = r.upper.rotation < -0.12
+	check("run leans and the articulated cape follows", poses["run"])
+	check("jump and fall have distinct leg poses", float(poses["jump"]) > float(poses["fall"]) + 0.25)
+	check("dash interrupts the slash and bends the upper body", poses["dash"])
+	check("damage produces a readable recoil", poses["hurt"])
+	check("run, jump, land, dash and hurt transitions stay bounded", biggest <= 0.42, str(biggest))
+
+	await hold("attack", 1)
+	await frames(3)
+	var old_rot := r.weapon_arm.rotation
+	GameState.give_item("cinder_plate", false)
+	GameState.equip("cinder_plate")
+	GameState.give_item("sunlance", false)
+	GameState.equip("sunlance")
+	check("equipment swaps preserve the rig and current shoulder pose", r == p.rig and is_equal_approx(old_rot, r.weapon_arm.rotation))
+	check("changing armor picks a different painted panel", (r.head.get_child(0) as Sprite2D).region_rect.position.x == 384)
+	await frames(55)
+	await hold("move_left", 12)
+	check("the rig and weapon face left with the player", r.scale.x < 0 and p._hitbox.position.x < 0)
+	p._invuln = 0
+	p.take_damage(999, p.position + Vector2(50,0))
+	await frames(14)
+	check("death slumps the body before it fades", p.is_dead and r.upper.rotation > 0.45 and r.modulate.a < 1)
+	check("a slumped spear rests near the ground", absf(r.upper.rotation + r.weapon_arm.rotation) < 0.45)
+	await frames(75)
+	check("respawn clears the slump and restores the rig", not p.is_dead and absf(r.upper.rotation) < 0.25 and p.rig.visible)
+	# Exercise the fallback path explicitly without changing files in the test project.
+	r._atlas = null
+	GameState.equip("cloak")
+	check("vector fallback creates both hood and torso when the atlas is unavailable",
+		r.head.get_child(0) is Polygon2D and r._chest.get_child(0) is Polygon2D)
+	await cleanup(world)
+
+func _finisher() -> void:
+	GameState.new_game()
+	var world := make_world()
+	var p := spawn_player(world, Vector2(0, 570))
+	p._invuln = 999
+	var enemy := _dummy(world, Vector2(40, 600), 90)
+	enemy.hp = 38
+	var rewards := [0]
+	enemy.defeated.connect(func(_at: Vector2) -> void: rewards[0] += 1)
+	await frames(30)
+	await _swing(p)
+	var contact_hold := false
+	var trail_seen := false
+	for i in 25:
+		await frames(1)
+		contact_hold = contact_hold or p._impact_frames > 0
+		trail_seen = trail_seen or p.rig._trail.get_point_count() >= 2
+	check("accepted hit briefly holds the weapon pose", contact_hold)
+	if GameState.quality == 0:
+		check("high quality draws a bounded blade trail", trail_seen and p.rig._trail.get_point_count() == 0)
+	else:
+		check("low quality skips the decorative blade trail", not trail_seen and p.rig._trail.get_point_count() == 0)
+	check("crossing one-third health staggers the enemy without defeating it", enemy.hp == 26 and enemy.stagger_left > 0 and not enemy.is_dangerous())
+	await _swing(p)
+	await frames(9)
+	check("a follow-up Slash finishes a marked enemy with more HP than base damage", enemy.dead and rewards[0] == 1)
+	await cleanup(world)
+
+	world = make_world()
+	p = spawn_player(world, Vector2(0, 570))
+	var guard := spawn_enemy(world, "guard", Vector2(44, 600)) as Guard
+	guard.dir = -1
+	guard.set_physics_process(false)
+	p._invuln = 999
+	await frames(28)
+	GameState.set_mana(0)
+	var mana_before := GameState.mana
+	await _swing(p)
+	await frames(12)
+	check("blocked slash produces no contact hold or mana reward", guard.hp == guard.max_hp and p._impact_frames == 0 and GameState.mana - mana_before < 3)
+	guard.take_damage(50, guard.position + Vector2(50, 0), 0, "sword")
+	check("back attack can stagger a guard", guard.stagger_left > 0)
+	guard.set_physics_process(true)
+	await frames(76)
+	check("stagger expires on physics time", guard.stagger_left == 0)
+	await cleanup(world)

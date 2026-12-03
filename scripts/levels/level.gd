@@ -4,6 +4,7 @@ extends Node2D
 
 const PlayerScene := preload("res://scenes/player/player.tscn")
 const ENEMY_SCENES := {
+	"frostfang": preload("res://scenes/enemies/frostfang.tscn"),
 	"crawler": preload("res://scenes/enemies/crawler.tscn"),
 	"wisp": preload("res://scenes/enemies/wisp.tscn"),
 	"bat": preload("res://scenes/enemies/bat.tscn"),
@@ -70,6 +71,10 @@ func _ready() -> void:
 	_build_environment()
 	_build_world()
 	_spawn_entities()
+	if level_id == "sky":
+		var observatory := SkyTemple.new()
+		add_child(observatory)
+		observatory.build(layout["entities"], exit_portal)
 	_spawn_player()
 	_build_ui()
 	Sfx.play_music(String(def["music"]))
@@ -88,15 +93,11 @@ func _build_environment() -> void:
 
 
 func apply_quality() -> void:
+	_lowfps = 0.0
 	var q := GameState.quality
 	var amb: Color = biome["ambient"]
 	_canvas_mod.color = amb if q == 0 else amb.lerp(Color.WHITE, 0.6)
-	for l in get_tree().get_nodes_in_group("dyn_light"):
-		(l as Light2D).enabled = (q == 0)
-	for n in get_tree().get_nodes_in_group("outline"):
-		(n as CanvasItem).visible = (q == 0)
-	for n in get_tree().get_nodes_in_group("glow"):
-		(n as CanvasItem).visible = (q == 0)
+	Scenery.apply_quality(get_tree(), q)
 	if player:
 		player.set_quality(q)
 
@@ -105,11 +106,15 @@ func _process(delta: float) -> void:
 	# If the game runs slowly on a weak phone, drop to the lighter look automatically.
 	if DisplayServer.get_name() == "headless" or GameState.quality == 1 or get_tree().paused:
 		return
-	if Engine.get_frames_per_second() < 38:
-		_lowfps += delta
-	else:
-		_lowfps = maxf(0.0, _lowfps - delta * 0.5)
-	if _lowfps > 6.0:
+	_track_fps(Engine.get_frames_per_second(), delta)
+
+
+func _track_fps(fps: float, delta: float) -> void:
+	if fps >= 38.0:
+		_lowfps = 0.0
+		return
+	_lowfps += delta
+	if _lowfps >= 6.0:
 		_lowfps = 0.0
 		GameState.quality = 1
 		GameState.save_settings()
@@ -122,6 +127,8 @@ func _process(delta: float) -> void:
 func _build_world() -> void:
 	for r: Rect2 in layout["solids"]:
 		_add_solid(r)
+	for r: Rect2 in layout["shelves"]:
+		_add_solid(r, true)
 	for r: Rect2 in layout["lumens"]:
 		var l: LumenPlatform = LumenScene.instantiate()
 		l.position = r.position
@@ -149,7 +156,7 @@ func _build_world() -> void:
 		_build_arena()
 
 
-func _add_solid(r: Rect2) -> void:
+func _add_solid(r: Rect2, timber_shelf: bool = false) -> void:
 	var body := StaticBody2D.new()
 	body.collision_layer = Layers.WORLD
 	body.collision_mask = 0
@@ -160,14 +167,18 @@ func _add_solid(r: Rect2) -> void:
 	cs.shape = rs
 	cs.position = r.size * 0.5
 	body.add_child(cs)
-	Scenery.solid_visual(body, r, biome, _rng)
+	if timber_shelf:
+		cs.one_way_collision = true
+		Scenery.timber_shelf(body, r.size)
+	else:
+		Scenery.solid_visual(body, r, biome, _rng)
 	add_child(body)
 
 
 func _add_props() -> void:
 	var avoid: Array[float] = []
 	for e: Dictionary in layout["entities"]:
-		if String(e["type"]) in ["post", "npc", "chest", "exit", "sign"]:
+		if String(e["type"]) in ["post", "npc", "chest", "exit", "sign", "lens", "wind_arch"]:
 			avoid.append((e["pos"] as Vector2).x)
 	var biome_id := String(def["biome"])
 	var lights := 0
@@ -321,6 +332,7 @@ func _build_ui() -> void:
 	hud.clear_continue.connect(_after_clear)
 	pause_menu.opened.connect(touch.release_all)
 	pause_menu.open_gear.connect(func() -> void: menu_overlay.open_tab("gear"))
+	pause_menu.open_spells.connect(func() -> void: menu_overlay.open_tab("spells"))
 	pause_menu.open_quests.connect(func() -> void: menu_overlay.open_tab("quests"))
 	dialogue.opened.connect(touch.release_all)
 	menu_overlay.opened.connect(touch.release_all)
@@ -364,6 +376,8 @@ func _make_boss(id: String) -> Boss:
 			return Rootmother.new()
 		"warden":
 			return Warden.new()
+		"rime":
+			return RimeMatriarch.new()
 		"regent":
 			return Regent.new()
 	return HollowKing.new()

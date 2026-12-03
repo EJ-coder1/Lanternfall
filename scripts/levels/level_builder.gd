@@ -11,12 +11,12 @@ const LUMEN_W := 140.0       # light-bridge stones: wide enough that a full jump
 const SECRET_W := 100.0
 const LUMEN_GAP := 60.0
 const LUMEN_RISE: Array[float] = [-40.0, -70.0, -40.0, -70.0, -40.0]
-const WALKERS: Array[String] = ["crawler", "guard", "husk", "spitter"]
+const WALKERS: Array[String] = ["crawler", "guard", "husk", "spitter", "frostfang"]
 
 
 static func build(def: Dictionary) -> Dictionary:
 	var lid: String = def["id"]
-	var out := {"id": lid, "solids": [], "lumens": [], "spikes": [], "entities": [], "route": [],
+	var out := {"id": lid, "solids": [], "shelves": [], "lumens": [], "spikes": [], "entities": [], "route": [],
 		"arena": {}, "start": Vector2(120, START_Y - 30), "right": 0.0, "kill_y": 0.0, "top": 0.0, "bottom": 0.0}
 	var n := {"e": 0, "s": 0, "c": 0, "p": 0, "l": 0}
 	var x := 0.0
@@ -29,6 +29,9 @@ static func build(def: Dictionary) -> Dictionary:
 				_flat(out, seg, x, y, lid, n)
 				x += float(seg["w"])
 			"gap":
+				x += float(seg["w"])
+			"cache_shaft":
+				_cache_shaft(out, seg, x, y, lid)
 				x += float(seg["w"])
 			"stairs":
 				for i in int(seg["n"]):
@@ -49,7 +52,7 @@ static func build(def: Dictionary) -> Dictionary:
 	out["right"] = x
 	out["kill_y"] = max_y + 520.0
 	out["top"] = min_y - 800.0
-	out["bottom"] = max_y + 260.0
+	out["bottom"] = maxf(out["bottom"], max_y + 260.0)
 	return out
 
 
@@ -101,8 +104,13 @@ static func _flat(out: Dictionary, seg: Dictionary, x: float, y: float, lid: Str
 		ents.append({"type": "lamp", "id": _id(lid, "l", n, "l"), "key": "miner_lamp", "pos": Vector2(x + float(lp[0]), y - float(lp[1]) - 30.0)})
 	if seg.has("secret"):
 		_secret(out, seg["secret"], x, y, lid, n)
+	if seg.has("lens"):
+		var lens: Array = seg["lens"]
+		ents.append({"type": "lens", "order": int(lens[0]), "pos": Vector2(x + float(lens[1]), y - float(lens[2]))})
+	if seg.has("arch"):
+		ents.append({"type": "wind_arch", "pos": Vector2(x + float(seg["arch"]), y)})
 	if seg.has("exit"):
-		ents.append({"type": "exit", "pos": Vector2(x + float(seg["exit"]), y), "active": true})
+		ents.append({"type": "exit", "pos": Vector2(x + float(seg["exit"]), y), "active": seg.get("exit_active", true)})
 
 
 static func _near_spike(spikes: Array, dx: float, margin: float) -> bool:
@@ -124,6 +132,24 @@ static func _secret(out: Dictionary, sec: Array, x: float, y: float, lid: String
 		out["entities"].append({"type": "chest", "id": _id(lid, "c", n, "c"), "pos": top, "loot": sec[2]})
 	else:
 		out["entities"].append({"type": "lamp", "id": _id(lid, "l", n, "l"), "key": sec[2], "pos": top + Vector2(0, -30)})
+
+
+# The rim stays a normal jump on the main route. The near wall is open all
+# the way down so walking off the lip leads to the cache without a drop input.
+static func _cache_shaft(out: Dictionary, seg: Dictionary, x: float, y: float, lid: String) -> void:
+	var w := float(seg["w"])
+	var step := 70.0
+	var floor_y := y + 3.0 * step
+	out["solids"].append(Rect2(x, floor_y, w, GROUND_DEPTH))
+	out["shelves"].append(Rect2(x + w - 44.0, y + step, 44.0, 9.0))
+	out["shelves"].append(Rect2(x + w - 52.0, y + 2.0 * step, 52.0, 9.0))
+	out["bottom"] = maxf(out["bottom"], floor_y + 200.0)
+	# Named loot stays independent of the sequential IDs in existing saves.
+	var key := "%s:%s" % [lid, seg["key"]]
+	out["entities"].append({"type": "chest", "id": key, "pos": Vector2(x + 32.0, floor_y), "loot": seg["loot"]})
+	for i in 3:
+		out["entities"].append({"type": "shard", "id": "%s:s%d" % [key, i + 1],
+			"pos": Vector2(x + 32.0, y + 35.0 + i * step)})
 
 
 static func _lumen_gap(out: Dictionary, count: int, x: float, y: float, lid: String, n: Dictionary) -> float:
@@ -190,7 +216,7 @@ static func validate(layout: Dictionary, def: Dictionary) -> Array[String]:
 				posts += 1
 				if not _supported(layout, p, 3.0):
 					errs.append("post %s is not on ground" % e["id"])
-			"npc", "sign":
+			"npc", "sign", "lens", "wind_arch":
 				if not _supported(layout, p, 3.0):
 					errs.append("%s at x=%.0f is not on ground" % [e["type"], p.x])
 			"chest":

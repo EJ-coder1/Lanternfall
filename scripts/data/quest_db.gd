@@ -20,8 +20,16 @@ const QUESTS := {
 	"m_regent": {"title": "Ashes of the Keep", "kind": "main", "auto": true, "after": "m_warden",
 		"desc": "The Ash Regent still sits his burning throne. Put out his fire.",
 		"obj": [{"k": "boss", "key": "regent", "n": 1, "text": "Defeat the Ash Regent"}],
-		"reward": {"shards": 220, "unlock": ["sanctum"]}},
-	"m_king": {"title": "The Sunken Crown", "kind": "main", "auto": true, "after": "m_regent",
+		"reward": {"shards": 220, "unlock": ["frost"]}},
+	"m_rime": {"title": "The Silent Bell", "kind": "main", "auto": true, "after": "m_regent",
+		"desc": "The Rime Matriarch has frozen the bell pass. Break her vigil to open the road to the Crown.",
+		"obj": [{"k": "boss", "key": "rime", "n": 1, "text": "Defeat the Rime Matriarch"}],
+		"reward": {"shards": 240, "unlock": ["sanctum"]}},
+	"s_wolves": {"title": "Tracks in the Snow", "kind": "side", "auto": false, "after": "",
+		"desc": "Kael needs the bell road clear so he can bring supplies through.",
+		"obj": [{"k": "kill", "key": "frostfang", "region": "frost", "n": 4, "text": "Drive off four Frostfangs"}],
+		"reward": {"shards": 120}},
+	"m_king": {"title": "The Sunken Crown", "kind": "main", "auto": true, "after": "m_rime",
 		"desc": "Climb to the Sunken Crown and end the Hollowing.",
 		"obj": [{"k": "boss", "key": "king", "n": 1, "text": "Defeat the Hollow King"}],
 		"reward": {"shards": 500, "items": ["sunforged"]}},
@@ -51,7 +59,7 @@ const QUESTS := {
 		"reward": {"shards": 80, "items": ["fortune_charm"]}},
 }
 
-const MAIN_ORDER := ["m_light", "m_rootmother", "m_warden", "m_regent", "m_king"]
+const MAIN_ORDER := ["m_light", "m_rootmother", "m_warden", "m_regent", "m_rime", "m_king"]
 
 
 static func has(id: String) -> bool:

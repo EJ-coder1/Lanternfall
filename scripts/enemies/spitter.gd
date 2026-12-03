@@ -59,15 +59,13 @@ func _build_visual() -> void:
 	_visual.add_child(_core)
 	Draw.glow(_core, 16.0, Color(0.6, 0.95, 1.0, 0.8))
 	Draw.poly(_core, Draw.ellipse_pts(5, 7, 10), Color("ffffff"), Color("8ad8ff"), Color(0, 0, 0, 0), 0.0)
-	if GameState.quality == 0:
-		_core.add_child(Fx.make_light(Color(0.5, 0.85, 1.0), 200.0, 0.8))
+	_core.add_child(Fx.make_light(Color(0.5, 0.85, 1.0), 200.0, 0.8))
 
 
-func _animate(_delta: float) -> void:
-	if charging:
-		var k := state_t / AIM_TIME
-		_core.scale = Vector2.ONE * (1.0 + 1.6 * k)
-		_visual.position.x = sin(_time * 70.0) * 1.2 * k
-	else:
-		_core.scale = Vector2.ONE * (1.0 + sin(_time * 3.0) * 0.1)
-		_visual.position.x = 0.0
+func _animate(delta: float) -> void:
+	var charge := smoothstep(0.0, AIM_TIME, state_t) if charging else 0.0
+	var released := clampf(1.0 - (FIRE_COOLDOWN - fire_cd) / 0.18, 0.0, 1.0)
+	var response := 1.0 - exp(-19.0 * delta)
+	_core.scale = _core.scale.lerp(Vector2.ONE * (1.0 + charge * 1.55), response)
+	_core.position.y = lerpf(_core.position.y, -26.0 - charge * 8.0, response)
+	_visual.rotation = lerpf(_visual.rotation, dir * (charge * 0.10 - released * 0.15), response)

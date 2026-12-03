@@ -6,6 +6,7 @@ extends Boss
 var _orbit: Node2D
 var _crown: Node2D
 var _summoned: Dictionary = {}
+var _orbit2: Node2D
 
 
 func _init() -> void:
@@ -47,7 +48,9 @@ func _on_phase(p: int) -> void:
 func _attack_cycle() -> void:
 	await fly_to(Vector2(clamp_x(global_position.x), _hover_y()), 240.0, 1.2)
 	await wait(1.2 if phase == 1 else (0.9 if phase == 2 else 0.6))
-	match rng.randi_range(0, 2):
+	match rng.randi_range(0, 3 if phase >= 3 else 2):
+		3:
+			await _void_collapse()
 		0:
 			await _teleport_slam()
 		1:
@@ -90,6 +93,8 @@ func _columns() -> void:
 
 
 func _ring() -> void:
+	cue_cast(0.28)
+	await wait(0.28)
 	var rings := 1 if phase == 1 else 2
 	var n := 12 if phase < 3 else 16
 	for r in rings:
@@ -101,7 +106,7 @@ func _ring() -> void:
 			get_parent().add_child(p)
 			p.global_position = global_position
 		await wait(0.7)
-	await wait(0.6)
+	await wait(0.32)
 
 
 func _build_visual() -> void:
@@ -117,6 +122,7 @@ func _build_visual() -> void:
 	for ex in [-8.0, 8.0]:
 		Draw.glow(_visual, 14.0, Color(1.0, 0.85, 0.5, 0.9), Vector2(ex, -76))
 		Draw.poly(_visual, [Vector2(ex - 3, -79), Vector2(ex + 3, -79), Vector2(ex + 2, -73), Vector2(ex - 2, -73)], Color("fffbe0"), Color("ffd070"), Color(0, 0, 0, 0), 0.0)
+	add_mask(3, Vector2(0, -74), Vector2(52, 56))
 	_crown = Node2D.new()
 	_crown.position = Vector2(0, -96)
 	_visual.add_child(_crown)
@@ -133,12 +139,60 @@ func _build_visual() -> void:
 		var sh := Draw.poly(_orbit, [Vector2(0, -14), Vector2(6, 0), Vector2(0, 14), Vector2(-6, 0)], Color("e8d0ff"), Color("8a50e0"), Color(0.08, 0.02, 0.2, 0.95), 1.6)
 		sh.position = Vector2(cos(a), sin(a)) * 100.0
 		sh.rotation = a
-	if GameState.quality == 0:
-		_crown.add_child(Fx.make_light(Color(0.85, 0.6, 1.0), 400.0, 1.0))
+	_crown.add_child(Fx.make_light(Color(0.85, 0.6, 1.0), 400.0, 1.0))
 
 
 func _animate(delta: float) -> void:
-	_visual.scale.x = float(dir)
+	_visual.scale = Vector2(float(dir) * form_scale, form_scale)
+	var cast := casting_weight()
+	_orbit.scale = Vector2.ONE * (1.0 - cast * 0.43)
+	_orbit.rotation += delta * cast * 1.6
 	_orbit.rotation += delta * (0.8 + 0.5 * float(phase))
-	_crown.position.y = -96.0 + sin(_time * 2.4) * 4.0
+	if _orbit2:
+		_orbit2.rotation -= delta * 1.5
+	_crown.position.y = -96.0 - cast * 10.0 + sin(_time * 2.4) * 4.0
 	_visual.position.y = sin(_time * 1.3) * 7.0
+
+
+func _void_collapse() -> void:
+	## Almost the whole floor erupts. There is one safe corridor, close to where you stand: get into it.
+	Sfx.play("enemy_windup")
+	var safe := clamp_x(player_x() + rng.randf_range(-150.0, 150.0), 140.0)
+	Fx.ring(get_parent(), Vector2(safe, floor_y - 30.0), Color("a8ffb0"), 90.0, 1.0)
+	var x := arena_x0 + 90.0
+	while x < arena_x1 - 60.0:
+		if absf(x - safe) > 100.0:
+			zone_at(Vector2(x, floor_y - 330.0), Vector2(90, 700), 1.3, 0.4, 24, Color("a060ff"))
+		x += 90.0
+	await wait(2.3)
+
+
+func _build_phase_forms() -> void:
+	## Phase 2: burning red eyes, a second ring of shards and a halo. Phase 3: wings of void and a blazing double crown.
+	add_phase_node(2, Draw.glow(_visual, 230.0, Color(1.0, 0.3, 0.5, 0.4)))
+	for ex in [-8.0, 8.0]:
+		add_phase_node(2, Draw.glow(_visual, 22.0, Color(1.0, 0.15, 0.2, 1.0), Vector2(ex, -76)))
+	_orbit2 = Node2D.new()
+	_visual.add_child(_orbit2)
+	for i in 6:
+		var a := TAU * float(i) / 6.0
+		var sh := Draw.poly(_orbit2, [Vector2(0, -12), Vector2(5, 0), Vector2(0, 12), Vector2(-5, 0)], Color("ffd0e8"), Color("e04a9a"), Color(0.2, 0.02, 0.12, 0.95), 1.6)
+		sh.position = Vector2(cos(a), sin(a)) * 150.0
+		sh.rotation = a
+	add_phase_node(2, _orbit2)
+	add_phase_node(2, Draw.poly(_visual, Draw.ellipse_pts(54, 12, 22, Vector2(0, -136)), Color(1, 0.9, 0.5, 0.0), Color(1, 0.85, 0.4, 0.0), Color(1.0, 0.85, 0.4, 0.95), 3.0))
+	for sgn in [-1.0, 1.0]:
+		var wing := Draw.poly(_visual, [Vector2(sgn * 30, -44), Vector2(sgn * 150, -128), Vector2(sgn * 196, -34), Vector2(sgn * 124, 42), Vector2(sgn * 40, 22)],
+			Color("5a2ca8"), Color("1a0a3a"), Color(0.8, 0.5, 1.0, 0.95), 2.6)
+		wing.z_index = -1
+		add_phase_node(3, wing)
+		add_phase_node(3, Draw.glow(_visual, 70.0, Color(0.7, 0.3, 1.0, 0.5), Vector2(sgn * 120, -40)))
+	add_phase_node(3, Draw.glow(_visual, 130.0, Color(1.0, 0.75, 0.25, 0.85), Vector2(0, -116)))
+	add_phase_node(3, Draw.glow(_visual, 310.0, Color(0.7, 0.2, 1.0, 0.45)))
+	var crown2 := Node2D.new()
+	crown2.position = Vector2(0, -122)
+	_visual.add_child(crown2)
+	for i in 5:
+		var cx := (float(i) - 2.0) * 11.0
+		Draw.poly(crown2, [Vector2(cx - 5, 0), Vector2(cx, -52 + absf(float(i) - 2.0) * 9.0), Vector2(cx + 5, 0)], Color("fff6c0"), Color("ffb030"), Color(0.3, 0.14, 0.02, 0.95), 1.6)
+	add_phase_node(3, crown2)
